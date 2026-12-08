@@ -1,0 +1,61 @@
+# Releases a version: push a tag "vX.Y.Z" matching package.json, and this workflow
+#   1. builds dist/,
+#   2. publishes the package to npm (trusted publishing: no token, provenance attached),
+#      unless that version is already there,
+#   3. creates the GitHub release, with its notes from CHANGELOG.md and the dist/ files attached.
+#
+# npm side, once: npmjs.com → openworld-viewer → Settings → Trusted Publisher → GitHub Actions,
+# organisation or user "gavrilo-bozovic", repository "openworld-viewer", workflow "release.yml".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release
+  id-token: write # prove to npm that this workflow is publishing
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24 # trusted publishing needs npm 11.5.1 or later
+          registry-url: https://registry.npmjs.org
+
+      - name: Tag and package.json agree
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish to npm
+        run: |
+          if [ "$(npm view "openworld-viewer@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "openworld-viewer@$VERSION is already on npm: not publishing it again."
+          else
+            npm publish --access public
+          fi
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the notes: this version's section of CHANGELOG.md, without its heading
+          awk -v v="$VERSION" '
+            /^## / { on = (index($0, "## " v " ") == 1 || $0 == "## " v); next }
+            on' CHANGELOG.md > notes.md
+          printf '\n\nOn npm: [openworld-viewer@%s](https://www.npmjs.com/package/openworld-viewer/v/%s). CDN: `https://cdn.jsdelivr.net/npm/openworld-viewer@%s/dist/openworld-viewer.min.js`\n' "$VERSION" "$VERSION" "$VERSION" >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
