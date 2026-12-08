@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 — 2026-12-08
+
+- **A door in a corner** is drawn on the one wall its direction names, with its exit icon there. It used to be drawn on neither wall, its icon in the middle of the cell.
+
 ## 0.4.0 — 2026-12-08
 
 - **The tree of places.** A Places button lists every place and the places inside it, folded but for the way to where you are; clicking one goes there.

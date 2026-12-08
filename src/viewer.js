@@ -875,7 +875,13 @@ export function mount(element, options = {}) {
   // opening in the floor (stairs, trapdoor) or a passage the plan does not place
   function doorEdge(room, p) {
     const end = p.a === room.id ? "a" : "b";
-    return DMShape.derive(shapeOf(room), room.legend, p.id, W.inherit(room.id, "orientation")?.up, acrossOf(W.byId, p, end)).gridDir;
+    const sh = shapeOf(room), up = W.inherit(room.id, "orientation")?.up;
+    const r = DMShape.derive(sh, room.legend, p.id, up, acrossOf(W.byId, p, end));
+    if (r.gridDir || r.reason !== "ambiguous") return r.gridDir;
+    // a corner: the wall its written direction names (§9.3), not both
+    const cells = DMShape.cells(sh, DMShape.glyphFor(room.legend, p.id));
+    const w = p[`side_${end}`]?.direction;
+    return sh.dirs.find((d) => cells.every(([x, y]) => DMShape.outward(sh, x, y).includes(d)) && DMShape.toCompass(d, up) === w) || null;
   }
 
   // a door's edges joined end to end: [{ edges, from, to }], from and to being the run's two free ends
