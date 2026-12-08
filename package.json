@@ -1,6 +1,6 @@
 {
   "name": "openworld-viewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Embeddable viewer for OpenWorld Format (.owf) tabletop RPG worlds: floor plans, hexcrawls, passages, NPCs, mobs and quests, with play state kept by the host page.",
   "license": "MIT",
   "author": "Gavrilo Bozovic",

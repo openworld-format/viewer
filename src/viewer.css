@@ -93,6 +93,9 @@
     color: var(--ink); font: 16px/1 system-ui, sans-serif; cursor: pointer;
   }
   .turn-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .turn-btn[disabled] { opacity: .35; cursor: default; border-color: var(--line); color: var(--ink); }
+  .turn-btn .icon { width: 15px; height: 15px; vertical-align: middle; }
+  .turn-gap { width: 10px; }
   @media (prefers-reduced-motion: reduce) { .rose { transition: none; } }
   .breadcrumb .sep { margin: 0 6px; }
 
@@ -172,23 +175,7 @@
   .exit .sub summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 13px; }
   .exit .sub .obj { margin-top: 6px; }
 
-  /* Mini-map: a small box in the corner, a large overlay when open */
-  .minimap {
-    position: absolute; z-index: 20; display: none;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, .18); overflow: hidden;
-  }
-  .map-mini { display: block; width: 100%; height: 100%; padding: 4px; border: 0; background: none; cursor: zoom-in; }
-  .map-mini .map-svg { pointer-events: none; }
-  .minimap.open {
-    inset: 24px 64px; z-index: 40;
-    display: flex; flex-direction: column; box-shadow: 0 12px 48px rgba(0, 0, 0, .35);
-  }
-  .map-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  .map-crumbs { flex: 1 1 auto; min-width: 0; color: var(--quiet); font-size: 14px; }
-  .map-crumbs .sep { margin: 0 6px; }
-  .map-head .btn { color: var(--ink); font: inherit; }
-  .map-head .btn[disabled] { opacity: .4; cursor: default; }
+  /* The graph of a level, for a place without a plan (drawn in the plan area) */
   .map-svg { display: block; width: 100%; height: 100%; flex: 1 1 auto; min-height: 0; }
   .map-empty { margin: auto; color: var(--quiet); }
   .map-svg .edge { stroke: var(--quiet); stroke-width: 2.5; fill: none; stroke-linejoin: round; }
@@ -303,8 +290,6 @@
     .xi-btn { width: 36px; height: 36px; font-size: 18px; }
     .room { padding: 54px 50px 64px; }
     .objects { grid-template-columns: minmax(0, 1fr); }
-    .minimap { right: 54px; bottom: 54px; width: 150px; height: 96px; }
-    .minimap.open { inset: 8px; }
   }
 
   /* Play state */
@@ -363,7 +348,7 @@
 
   /* Map view: notes on the left, the room in the middle, the hovered card on the right */
   .side, .plan-area, .detail, .legend { display: none; }
-  .stage.planned .edge, .stage.planned .room { display: none; }
+  .stage.planned > .edge, .stage.planned > .room { display: none; }
   .stage.planned .side, .stage.planned .plan-area, .stage.planned .detail { display: block; }
   .stage.planned .legend { display: block; }
   .side, .detail { position: absolute; top: 0; bottom: 0; width: 20%; min-width: 230px; overflow-y: auto; padding: 14px 16px 60px; }
@@ -452,6 +437,27 @@
   .mk.done { opacity: .35; }
   .mk:hover, .mk:focus-visible { outline: 3px solid color-mix(in srgb, var(--c) 40%, transparent); }
   .mk.flash { animation: owv-pulse 1.2s ease-out 2; }
+  /* the other rooms' contents: faded, smaller, gone when the plan is far out */
+  .mk.far { width: 22px; height: 22px; opacity: .4; box-shadow: none; border-width: 1.5px; }
+  .mk.far .icon { width: 12px; height: 12px; }
+  .mk.far.done { opacity: .2; }
+  .mk.far:hover, .mk.far:focus-visible { opacity: .9; }
+  .far-small .mk.far { display: none; }
+
+  /* moving the view: drag the plan, zoom with the wheel */
+  .plan-area { cursor: grab; touch-action: none; }
+  .plan-area.panning { cursor: grabbing; user-select: none; }
+  .plan-area.panning .marks > * { pointer-events: none; }
+  .graph-svg.map-svg { position: absolute; inset: 0; }
+
+  /* hovering another room: what is in it */
+  .plan-tip { position: absolute; z-index: 35; max-width: 260px; padding: 8px 10px; pointer-events: none;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .2); font-size: 13px; }
+  .plan-tip[hidden] { display: none; }
+  .plan-tip ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .plan-tip li { display: flex; align-items: center; gap: 6px; }
+  .plan-tip li.done span { text-decoration: line-through; color: var(--quiet); }
+  .plan-tip .ticon .icon { width: 14px; height: 14px; }
   .xi.on-plan .xi-btn { width: 34px; height: 34px; font-size: 18px; border-color: var(--c-passage); color: var(--c-passage); }
   .xi.on-plan .xi-btn:hover, .xi.on-plan:focus-within .xi-btn { background: var(--c-passage); color: var(--panel); }
   .xi.on-plan.is-hidden .xi-btn { border-color: var(--hidden); color: var(--hidden); }
@@ -474,8 +480,6 @@
   .door-demo { width: 18px; border-top: 3px dashed var(--c-passage); flex: none; }
   .legend-scale { margin: 6px 0 0; color: var(--quiet); }
 
-  /* Mini-map on demand */
-  .map-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
   .map-key { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--quiet); display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); }
   .map-key .sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); }
   .map-key .sw.visited { background: var(--read-soft); border: 2px solid var(--read); color: var(--read); font-size: 9px; font-weight: 700; display: inline-grid; place-items: center; }

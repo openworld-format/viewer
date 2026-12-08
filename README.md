@@ -5,7 +5,8 @@ Embeddable viewer for [OpenWorld Format](https://openworld.observer) (`.owf`) ta
 It is the viewer of [openworld.observer](https://openworld.observer), where you can [try it on the example world](https://openworld.observer/example).
 
 - **One location at a time**: its description, what is in it, its exits around it by compass direction, and its floor plan (square or hex grids, terrain, roads, doors open or closed, secret passages).
-- **A map of each level**, assembled from the rooms' plans, or drawn as a graph from the passages.
+- **The whole place around it**: the other rooms of the same building, floor or village, with what is in them, faded. Zoom with the buttons, the wheel or a pinch; drag to move around.
+- **A graph of the level** for places without a plan, drawn from the passages' compass directions.
 - **The scenario**: quests, their scenes and the clues that lead from one to the next.
 - **Play state**: places visited, secrets found, doors opened, creatures defeated, loot taken. The viewer does not decide where this is kept: the page that embeds it does.
 

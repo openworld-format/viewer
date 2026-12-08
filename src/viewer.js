@@ -56,6 +56,7 @@ export const ICONS = {
   "lift-up": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 17V8"/><path d="m8.5 11 3.5-3.5 3.5 3.5"/>',
   "lift-down": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v9"/><path d="m8.5 13 3.5 3.5 3.5-3.5"/>',
   "trapdoor-up": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 18v-6"/><path d="m9.5 14.5 2.5-2.5 2.5 2.5"/>',
+  recentre: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/>',
   "trapdoor-down": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/>',
 };
 // the icon of an up/down exit, by what the passage is
@@ -128,8 +129,11 @@ function template(opts) {
 
   <div class="crumbbar">
     <nav id="breadcrumb" class="breadcrumb"></nav>
-    <button class="btn map-btn" data-mapopen aria-expanded="false" title="Map of this level (M)">Map</button>
     <div class="turn">
+      <button class="turn-btn" data-pzoom="-1" title="Zoom out ( − or the mouse wheel)" aria-label="Zoom out">−</button>
+      <button class="turn-btn" data-pzoom="1" title="Zoom in ( + or the mouse wheel)" aria-label="Zoom in">+</button>
+      <button class="turn-btn" data-recentre title="Back to this place" aria-label="Re-centre the view">${icon("recentre")}</button>
+      <span class="turn-gap"></span>
       <button class="turn-btn" data-turn="1" title="Turn the view 90° left ( [ )" aria-label="Turn the view left">↺</button>
       <svg id="rose" class="rose" viewBox="0 0 40 40" width="40" height="40" role="img" aria-label="Compass: north at the top">
         <circle cx="20" cy="20" r="13" fill="none" stroke="currentColor" stroke-opacity=".35"/>
@@ -182,7 +186,6 @@ function template(opts) {
     <div class="edge sw" data-dir="sw"></div>
     <div class="edge s"><div data-dir="s"></div><div data-dir="down"></div><div data-dir="other"></div></div>
     <div class="edge se" data-dir="se"></div>
-    <aside id="minimap" class="minimap" aria-label="Map"></aside>
   </main>
 
   <main id="scenario" class="scenario" hidden>
@@ -244,7 +247,7 @@ export function mount(element, options = {}) {
   const byId = (id) => ROOT.querySelector(`#${id}`);
   const setTitle = (t) => { if (OPT.setTitle !== false) document.title = t; };
   const CLEANUP = [];
-  const on = (target, type, fn) => { target.addEventListener(type, fn); CLEANUP.push(() => target.removeEventListener(type, fn)); };
+  const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); CLEANUP.push(() => target.removeEventListener(type, fn, opts)); };
 
   // ---------- world index ----------
 
@@ -844,6 +847,30 @@ export function mount(element, options = {}) {
     return DMShape.derive(shapeOf(room), room.legend, p.id, W.inherit(room.id, "orientation")?.up, acrossOf(W.byId, p, end)).gridDir;
   }
 
+  // a door's edges joined end to end: [{ edges, from, to }], from and to being the run's two free ends
+  function doorRuns(edges) {
+    const key = ([x, y]) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
+    const left = new Set(edges), runs = [];
+    while (left.size) {
+      const first = left.values().next().value;
+      left.delete(first);
+      const run = [first];
+      let from = first.a, to = first.b;
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const e of left) {
+          const ka = key(e.a), kb = key(e.b);
+          if (ka === key(to)) to = e.b; else if (kb === key(to)) to = e.a;
+          else if (kb === key(from)) from = e.a; else if (ka === key(from)) from = e.b;
+          else continue;
+          left.delete(e); run.push(e); grew = true;
+        }
+      }
+      runs.push({ edges: run, from, to });
+    }
+    return runs;
+  }
+
   // SVG pieces for one room, in units of `C` per cell, placed by its origin; squares or hexes
   function roomGeometry(room, C) {
     const sh = shapeOf(room);
@@ -883,7 +910,9 @@ export function mount(element, options = {}) {
     const closedDoors = [], leaves = [], secrets = [];
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
+    const doorEdges = new Map(); // glyph -> [{ a, b, c }] its door edges, and the centre of each one's cell
     const push = (m, g, v) => { if (!m.has(g)) m.set(g, []); m.get(g).push(v); };
+    const mean = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     sh.rows.forEach((r, y) => [...r].forEach((g, x) => {
       if (g === " ") return;
@@ -904,23 +933,31 @@ export function mount(element, options = {}) {
         if (doorOf.get(g) !== dir) { walls.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
         const look = lookOf.get(g);
-        // a door fills the middle of the edge; the wall goes on at both ends
-        const k = 0.18, at = (t) => [ax + (bx - ax) * t, ay + (by - ay) * t];
-        const [hx, hy] = at(k), [ex, ey] = at(1 - k);
         if (look === "opening") continue;
         if (look === "secret") { walls.push(`M${ax} ${ay}L${bx} ${by}`); secrets.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         if (look === "other") { doors.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
-        walls.push(`M${ax} ${ay}L${hx} ${hy}M${ex} ${ey}L${bx} ${by}`);
-        if (look === "door-closed") { closedDoors.push(`M${hx} ${hy}L${ex} ${ey}`); continue; }
-        if (!leafOf.get(g)) continue;
-        // opened: the leaf swings into this room from its hinge, square to the wall
-        const [cx, cy] = c, len = Math.hypot(ex - hx, ey - hy);
-        let nx = -(ey - hy) / len, ny = (ex - hx) / len;
-        if ((cx - hx) * nx + (cy - hy) * ny < 0) { nx = -nx; ny = -ny; }
-        leaves.push(`M${hx} ${hy}L${hx + nx * len} ${hy + ny * len}`);
+        // a door fills its whole edge; the edges of one door are joined into openings below
+        push(doorEdges, g, { a: [ax, ay], b: [bx, by], c });
       }
     }));
-    const mean = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    // doors: one opening per run of joined edges. Closed, a line across it; opened, one leaf
+    // for a one-cell door, or two leaves hinged at the two ends of a wider one (§8.9)
+    for (const [g, edges] of doorEdges) {
+      const look = lookOf.get(g);
+      for (const run of doorRuns(edges)) {
+        if (look === "door-closed") { closedDoors.push(...run.edges.map((e) => `M${e.a[0]} ${e.a[1]}L${e.b[0]} ${e.b[1]}`)); continue; }
+        if (!leafOf.get(g)) continue;
+        const [hx, hy] = run.from, [ex, ey] = run.to, len = Math.hypot(ex - hx, ey - hy);
+        if (!len) continue;
+        // the leaves swing into this room, square to the opening
+        const [cx, cy] = mean(run.edges.map((e) => e.c));
+        let nx = -(ey - hy) / len, ny = (ex - hx) / len;
+        if ((cx - hx) * nx + (cy - hy) * ny < 0) { nx = -nx; ny = -ny; }
+        const leaf = run.edges.length > 1 ? len / 2 : len;
+        leaves.push(`M${hx} ${hy}L${hx + nx * leaf} ${hy + ny * leaf}`);
+        if (run.edges.length > 1) leaves.push(`M${ex} ${ey}L${ex + nx * leaf} ${ey + ny * leaf}`);
+      }
+    }
     return {
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
@@ -931,49 +968,99 @@ export function mount(element, options = {}) {
     };
   }
 
-  // the rooms on the same level that a passage joins to this one, when both are placed
+  // the other places under the same parent that have a plan and a position: drawn around this one
   function neighbours(room) {
-    if (!room.origin) return [];
-    const out = [];
-    for (const x of exitsOf(room.id)) {
-      const o = get(x.other);
-      if (o?.shape && o.origin && o.parent === room.parent && !out.includes(o)) out.push(o);
-    }
-    return out;
+    if (!room.origin || !room.parent) return [];
+    return kids(room.parent).filter((o) => o.type === "location" && o.id !== room.id && !o.template && o.shape && o.origin);
   }
 
   const SCENE_C = 10;          // svg units per cell
   const MAX_CELL_PX = 40;      // a small room is never enlarged past this
-  const SCENE = { loc: null, box: null, angle: 0 };
+  const FAR_MIN_PX = 16;       // below this cell size, the other rooms' markers are hidden
+  // what the plan area shows: a floor plan ("plan") or the graph of the level ("graph").
+  // box: the view a place opens with (also the closest zoom); full: everything drawn (the farthest
+  // zoom); zoom: 1 at the opening view, less when zoomed out; pan: the view's shift, in plan units
+  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], scale: 0 };
+  const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
+  const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
-  // the room in the centre of the screen, its neighbours around it, markers on its cells and
-  // exit icons on its doors; hovering any of them shows its card on the right
+  // a new view: another place opens centred on it, at its opening zoom; the same place keeps its view
+  function setScene(s) {
+    const same = SCENE.loc === s.loc && SCENE.kind === s.kind;
+    Object.assign(SCENE, { level: null, maxPx: Infinity }, s);
+    if (!same) { SCENE.zoom = 1; SCENE.pan = [0, 0]; }
+    fitScene();
+  }
+
+  // the room in the centre of the screen, the other rooms of its parent around it, markers on the
+  // cells and exit icons on its doors; hovering a marker shows its card on the right
   function renderScene(loc) {
     const C = SCENE_C;
     const here = roomGeometry(loc, C);
     const around = neighbours(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
     const angle = -90 * (PLAY.rot || 0);
-    const box = { cx: (here.box.x0 + here.box.x1) / 2, cy: (here.box.y0 + here.box.y1) / 2, w: here.box.x1 - here.box.x0, h: here.box.y1 - here.box.y0 };
+    const box = boxOf(here.box);
     const showSeen = PLAY.game || VISITED.size > 0;
     const seen = (r) => [...VISITED].some((v) => isWithin(v, r.id));
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${box.cx}" data-cy="${box.cy}">
-        ${around.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}"><title>${esc(nameOf(r))}</title>${g.body}${label(r, g.centre)}</g>`).join("")}
+        ${around.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
       </g></svg>
-      <div class="marks">${sceneMarks(loc, here)}</div>`;
-    SCENE.loc = loc.id; SCENE.box = box; SCENE.angle = angle;
-    fitScene();
+      <div class="marks">${around.map(({ r, g }) => farMarks(r, g)).join("")}${sceneMarks(loc, here)}</div>
+      <div class="plan-tip" hidden></div>`;
+    setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
   }
 
-  // after a door opens or closes, or a hidden passage is found: the room and the map redraw
+  // the places inside a place without a plan, when every one of them has a plan and a position:
+  // their plans assembled (the vale's sectors, a keep's floors…)
+  function placedInside(loc) {
+    const rooms = kids(loc.id).filter((o) => o.type === "location" && !o.template);
+    return rooms.length && rooms.every((r) => r.shape && r.origin) ? rooms : null;
+  }
+  function renderInside(loc, rooms) {
+    const parts = rooms.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
+    const full = boxOf(unionOf(parts.map((p) => p.g.box)));
+    const showSeen = PLAY.game || VISITED.size > 0;
+    const seen = (r) => [...VISITED].some((v) => isWithin(v, r.id));
+    const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
+    byId("plan").innerHTML = `<svg class="scene-svg inside-svg" preserveAspectRatio="xMidYMid meet">
+      <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
+        ${parts.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
+      </g></svg>
+      <div class="marks">${parts.map(({ r, g }) => farMarks(r, g)).join("")}</div>
+      <div class="plan-tip" hidden></div>`;
+    // it opens on the whole of it: the closest view is the farthest
+    setScene({ kind: "inside", loc: loc.id, box: full, full, angle: -90 * (PLAY.rot || 0), maxPx: MAX_CELL_PX / SCENE_C });
+  }
+
+  // a place without a plan: the graph of its level, from the passages, centred on it
+  function renderGraph(loc) {
+    const level = get(defaultLevel(loc.id));
+    const focus = loc.id === level.id ? null : loc.id;
+    const d = graphSvg(level, focus);
+    if (!d) {
+      byId("plan").innerHTML = `<p class="map-empty">No map for this place.</p>`;
+      Object.assign(SCENE, { kind: null, loc: null, box: null });
+      return updateViewButtons();
+    }
+    const [cx, cy] = d.focusAt;
+    byId("plan").innerHTML = `<svg class="scene-svg map-svg graph-svg" preserveAspectRatio="xMidYMid meet">
+      <g data-spin data-cx="${cx}" data-cy="${cy}">${d.body}</g></svg>
+      <div class="marks"></div>
+      <div class="plan-tip" hidden></div>`;
+    // it opens on the place and the ones next to it; zooming out shows the whole level
+    setScene({ kind: "graph", loc: loc.id, level: level.id, box: { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
+  }
+
+  // after a door opens or closes, or a hidden passage is found: the plan redraws, keeping its view
   function redrawPlans() {
     ROOT.querySelectorAll("[data-door]").forEach((b) => { const p = get(b.dataset.door); if (p) b.checked = isOpen(p); });
-    if (SCENE.loc && ROOT.querySelector("#plan .scene-svg")) renderScene(get(SCENE.loc));
-    if (MAP.open) drawMap(false);
+    if (SCENE.kind === "plan" && ROOT.querySelector("#plan .scene-svg")) renderScene(get(SCENE.loc));
+    else if (SCENE.kind === "inside") renderInside(get(SCENE.loc), placedInside(get(SCENE.loc)));
+    else if (SCENE.kind === "graph") renderGraph(get(SCENE.loc));
   }
-
 
   // HTML markers anchored to plan coordinates (they stay level when the plan turns)
   function sceneMarks(loc, geo) {
@@ -1002,18 +1089,120 @@ export function mount(element, options = {}) {
     return out.join("");
   }
 
-  // zoom: the whole room fits the centre, but a cell never grows past MAX_CELL_PX
+  // the other rooms' contents, faded: clicking one goes to its room, with it shown
+  function farMarks(room, geo) {
+    if (hasPlaces(room.id)) return ""; // a place with places inside: its outline and name only
+    const out = [];
+    for (const [g, pts] of geo.cellsOf) {
+      const o = get(geo.legend[g]);
+      if (!o || o.type === "passage") continue;
+      const tip = `${nameOf(room)} — ${TYPE_LABELS[o.type]}: ${nameOf(o)}`;
+      for (const [x, y] of pts) {
+        out.push(`<button class="mk far t-${esc(o.type)}${isDone(o) ? " done" : ""}" data-ax="${x}" data-ay="${y}" data-go="${esc(room.id)}" data-focus="${esc(o.id)}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
+      }
+    }
+    return out.join("");
+  }
+
+  // hovering another room: what is in it, titles only
+  function roomTip(r) {
+    const name = `<b>${esc(nameOf(r))}</b>`;
+    if (hasPlaces(r.id)) return name;
+    const things = sortObjects(kids(r.id).filter((o) => o.type !== "location" && o.type !== "passage" && !o.template));
+    return things.length
+      ? `${name}<ul>${things.map((o) => `<li class="${isDone(o) ? "done" : ""}">${typeIcon(o.type)}<span>${esc(nameOf(o))}</span></li>`).join("")}</ul>`
+      : name;
+  }
+  function showTip(ev) {
+    const tip = ROOT.querySelector("#plan .plan-tip");
+    if (!tip) return;
+    const nb = !DRAG && ev.target.closest?.("#plan [data-nb]");
+    if (!nb) { tip.hidden = true; tip.dataset.for = ""; return; }
+    if (tip.dataset.for !== nb.dataset.nb) { tip.innerHTML = roomTip(get(nb.dataset.nb)); tip.dataset.for = nb.dataset.nb; }
+    tip.hidden = false;
+    const area = byId("plan").getBoundingClientRect();
+    const x = ev.clientX - area.left, y = ev.clientY - area.top;
+    // beside the pointer, on the side with room
+    tip.style.left = `${x + 16 + tip.offsetWidth > area.width ? Math.max(4, x - 16 - tip.offsetWidth) : x + 16}px`;
+    tip.style.top = `${Math.max(4, Math.min(y + 12, area.height - tip.offsetHeight - 4))}px`;
+  }
+
+  // the scale of the opening view, and the smallest zoom: when everything drawn fits
+  function sceneScales(r) {
+    const [, , rw, rh] = fitBox(SCENE.box, SCENE.angle);
+    const base = Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, SCENE.maxPx);
+    const [, , fw, fh] = fitBox(SCENE.full || SCENE.box, SCENE.angle);
+    const all = Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh);
+    return { base, min: Math.min(1, all / base) };
+  }
+
+  // draws the view: centred on the place, moved by the pan, at the zoom
   function fitScene(from) {
     const svg = ROOT.querySelector("#plan .scene-svg");
-    if (!svg || !SCENE.box) return;
+    if (!svg || !SCENE.box) return updateViewButtons();
     const r = byId("plan").getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const [, , rw, rh] = fitBox(SCENE.box, SCENE.angle);
-    const scale = Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, MAX_CELL_PX / SCENE_C);
+    const { base, min } = sceneScales(r);
+    SCENE.zoom = Math.max(min, Math.min(1, SCENE.zoom));
+    const scale = (SCENE.scale = base * SCENE.zoom);
     const w = r.width / scale, h = r.height / scale;
-    svg.setAttribute("viewBox", `${SCENE.box.cx - w / 2} ${SCENE.box.cy - h / 2} ${w} ${h}`);
+    const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
+    svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
     svg.style.setProperty("--px", `${1 / scale}`); // one screen pixel, in plan units
+    byId("plan").classList.toggle("far-small", SCENE.kind !== "graph" && scale * SCENE_C < FAR_MIN_PX);
+    updateViewButtons(min);
     if (from !== undefined) spin(svg, from, SCENE.angle, placeMarks); else { applyAngle(svg, SCENE.angle); placeMarks(); }
+  }
+
+  // zoom in (f > 1) or out (f < 1); about the pointer when given, else about the middle of the view
+  function zoomBy(f, at) {
+    if (!SCENE.box || !SCENE.scale) return;
+    const r = byId("plan").getBoundingClientRect();
+    const { base, min } = sceneScales(r);
+    const z = Math.max(min, Math.min(1, SCENE.zoom * f));
+    if (Math.abs(z - SCENE.zoom) < 1e-9) return;
+    if (at) {
+      // the point under the pointer stays under it
+      const s0 = base * SCENE.zoom, s1 = base * z;
+      const dx = at.x - (r.left + r.width / 2), dy = at.y - (r.top + r.height / 2);
+      SCENE.pan = [SCENE.pan[0] + dx / s0 - dx / s1, SCENE.pan[1] + dy / s0 - dy / s1];
+    }
+    SCENE.zoom = z;
+    fitScene();
+  }
+  function recentre() { SCENE.pan = [0, 0]; fitScene(); }
+
+  function updateViewButtons(min = 1) {
+    const live = !!SCENE.box && !!ROOT.querySelector("#plan .scene-svg");
+    const set = (sel, off) => ROOT.querySelectorAll(sel).forEach((b) => (b.disabled = off));
+    set('[data-pzoom="1"]', !live || SCENE.zoom >= 1 - 1e-6);
+    set('[data-pzoom="-1"]', !live || SCENE.zoom <= min + 1e-6);
+    set("[data-recentre]", !live || (Math.abs(SCENE.pan[0]) < 1e-6 && Math.abs(SCENE.pan[1]) < 1e-6));
+  }
+
+  // dragging the plan moves the view; a drag is not a click
+  let DRAG = null, NO_CLICK = false;
+  function dragStart(ev) {
+    if (ev.button !== 0 || !SCENE.box || !ev.target.closest("#plan") || ev.target.closest(".plan-tip")) return;
+    DRAG = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pan: [...SCENE.pan], moved: false };
+  }
+  function dragMove(ev) {
+    if (!DRAG || ev.pointerId !== DRAG.id) return;
+    const dx = ev.clientX - DRAG.x, dy = ev.clientY - DRAG.y;
+    if (!DRAG.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      DRAG.moved = true;
+      byId("plan").classList.add("panning");
+      showTip(ev);
+    }
+    SCENE.pan = [DRAG.pan[0] - dx / SCENE.scale, DRAG.pan[1] - dy / SCENE.scale];
+    fitScene();
+  }
+  function dragEnd(ev) {
+    if (!DRAG || ev.pointerId !== DRAG.id) return;
+    if (DRAG.moved) { NO_CLICK = true; setTimeout(() => (NO_CLICK = false), 0); }
+    byId("plan").classList.remove("panning");
+    DRAG = null;
   }
 
   function placeMarks() {
@@ -1126,7 +1315,8 @@ export function mount(element, options = {}) {
     const planned = !!shapeOf(loc);
     const stage = byId("stage");
     stage.classList.toggle("hub", hub);
-    stage.classList.toggle("planned", planned);
+    stage.classList.add("planned"); // every place has the plan area now: its plan, or the graph
+    stage.classList.toggle("graph", !planned);
     setRose(locId);
     const grid = gridOf(locId);
     byId("legend-scale").textContent = grid ? `1 ${shapeOf(loc)?.hex ? "hexagone" : "case"} = ${grid.size} ${grid.unit}` : "";
@@ -1147,71 +1337,52 @@ export function mount(element, options = {}) {
     const backlinks = clueIn.length ? `<h3>Clues pointing here</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
       `<li>${goTarget(c.id)} <span class="kv">(${esc(nameOf(get(c.parent)))})</span>${t !== locId ? ` → ${esc(nameOf(get(t)))}` : ""}</li>`).join("")}</ul>` : "";
 
+    // every place: on the left its text and what the plan does not place, in the middle its plan
+    // (or, without one, the graph of its level), on the right what the plan places
+    ROOT.querySelectorAll("#stage [data-dir]").forEach((c) => (c.innerHTML = ""));
+    const exits = exitsOf(locId);
+    let onPlan, offPlan, rest = "";
     if (planned) {
-      // map view: on the left the text and what the plan does not place, on the right what it places
-      ROOT.querySelectorAll("#stage [data-dir]").forEach((c) => (c.innerHTML = ""));
       const legendIds = Object.values(loc.legend || {});
       const drawn = new Set(legendIds);
-      const exits = exitsOf(locId);
-      const onPlan = [...exits.filter((x) => drawn.has(x.p.id)).map(exitItem),
+      onPlan = [...exits.filter((x) => drawn.has(x.p.id)).map(exitItem),
         ...sortObjects(legendIds.map(get).filter((o) => o && o.type !== "passage")).map(objItem)];
-      const offPlan = [...exits.filter((x) => !drawn.has(x.p.id)).map(exitItem), ...objects.filter((o) => !drawn.has(o.id)).map(objItem)];
-      const side = byId("side");
-      side.innerHTML = `${head}${offPlan.length ? `<h3>Not on the plan</h3>${groups(offPlan)}` : ""}${backlinks}`;
-      byId("detail").innerHTML = onPlan.length
-        ? `<h3>On the plan</h3><p class="detail-hint">Click a marker to open its card.</p>${groups(onPlan)}`
-        : `<p class="detail-hint">Nothing is placed on this plan.</p>`;
-      HL = null;
-      renderScene(loc);
-      side.scrollTop = 0;
-      byId("detail").scrollTop = 0;
-      if (focusId) {
-        // the item of the object, or of what holds it
-        let el = null;
-        for (let o = get(focusId); o && !el && o.id !== locId; o = o.parent ? get(o.parent) : null) el = openItem(`obj:${o.id}`, true);
-        if (el && !el.dataset.item.endsWith(`:${focusId}`)) el.querySelector(`#obj-${CSS.escape(focusId)}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-        ROOT.querySelectorAll(`#plan [data-mk-id="${CSS.escape(focusId)}"]`).forEach((m) => m.classList.add("flash"));
-      }
-      setMap({ here: locId, level: defaultLevel(locId), open: false });
-      return;
-    }
-
-    placeExits(locId, false);
-    const child = (c) => {
-      if (!isHub(c)) return `<button class="child" data-go="${esc(c.id)}">${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}</button>`;
-      // a hub: clicking it walks in through its entrance, not into an in-between space
-      const ways = entrancesFrom(c.id, locId);
-      const label = `${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}`;
-      const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? " (hidden)" : ""}`;
-      if (ways.length === 1) return `<button class="child" data-go="${esc(ways[0].from)}">${label}<span class="where">${way(ways[0])}</span></button>`;
-      return `<div class="child hub-child">${ways.length ? label : `<button class="link" data-go="${esc(c.id)}">${label}</button>`}
-        ${ways.map((x) => `<button class="link entry" data-go="${esc(x.from)}">${way(x)}</button>`).join("")}
-        ${ways.length ? `<button class="link overview" data-go="${esc(c.id)}">overview</button>` : ""}</div>`;
-    };
-
-    byId("room").innerHTML = `<div class="room-inner">
-      ${hub ? `<div class="hub-banner">Overview — you are never here as such: you enter through a passage.</div>` : ""}
-      ${head}
-
-      ${objects.length ? `<h3>Here</h3><div class="objects">${objects.map(renderObject).join("")}</div>` : ""}
-
-      ${inside.length ? `<h3>${hub ? "Places" : "Inside"}</h3>
-        <div class="children">${inside.map(child).join("")}</div>` : ""}
-
-      ${derived.length ? `<h3>${hub ? "Ways in and out" : "Ways out"}</h3><ul class="derived">${derived.map((x) => renderDerived(x, locId)).join("")}</ul>` : ""}
-
-      ${backlinks}
-  </div>`;
-    ROOT.querySelectorAll("#room ol.seq").forEach(markNext);
-
-    setMap({ here: locId, level: defaultLevel(locId), open: false });
-
-    if (focusId) {
-      const el = byId(`obj-${focusId}`);
-      if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); }
+      offPlan = [...exits.filter((x) => !drawn.has(x.p.id)).map(exitItem), ...objects.filter((o) => !drawn.has(o.id)).map(objItem)];
     } else {
-      window.scrollTo(0, 0);
-      byId("room").scrollTop = 0;
+      // no plan: everything goes on the right; the places inside and the ways through stay on the left
+      onPlan = [...exits.map(exitItem), ...objects.map(objItem)];
+      offPlan = [];
+      const child = (c) => {
+        if (!isHub(c)) return `<button class="child" data-go="${esc(c.id)}">${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}</button>`;
+        // a hub: clicking it walks in through its entrance, not into an in-between space
+        const ways = entrancesFrom(c.id, locId);
+        const label = `${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}`;
+        const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? " (hidden)" : ""}`;
+        if (ways.length === 1) return `<button class="child" data-go="${esc(ways[0].from)}">${label}<span class="where">${way(ways[0])}</span></button>`;
+        return `<div class="child hub-child">${ways.length ? label : `<button class="link" data-go="${esc(c.id)}">${label}</button>`}
+          ${ways.map((x) => `<button class="link entry" data-go="${esc(x.from)}">${way(x)}</button>`).join("")}
+          ${ways.length ? `<button class="link overview" data-go="${esc(c.id)}">overview</button>` : ""}</div>`;
+      };
+      rest = `${inside.length ? `<h3>${hub ? "Places" : "Inside"}</h3><div class="children">${inside.map(child).join("")}</div>` : ""}
+        ${derived.length ? `<h3>${hub ? "Ways in and out" : "Ways out"}</h3><ul class="derived">${derived.map((x) => renderDerived(x, locId)).join("")}</ul>` : ""}`;
+    }
+    const side = byId("side");
+    side.innerHTML = `${hub ? `<div class="hub-banner">Overview — you are never here as such: you enter through a passage.</div>` : ""}${head}${rest}${offPlan.length ? `<h3>Not on the plan</h3>${groups(offPlan)}` : ""}${backlinks}`;
+    side.querySelectorAll("ol.seq").forEach(markNext);
+    byId("detail").innerHTML = onPlan.length
+      ? `<h3>${planned ? "On the plan" : "Here"}</h3><p class="detail-hint">${planned ? "Click a marker to open its card." : "Click a line to open its card."}</p>${groups(onPlan)}`
+      : `<p class="detail-hint">${planned ? "Nothing is placed on this plan." : "Nothing here."}</p>`;
+    HL = null;
+    const placed = !planned && placedInside(loc);
+    if (planned) renderScene(loc); else if (placed) renderInside(loc, placed); else renderGraph(loc);
+    side.scrollTop = 0;
+    byId("detail").scrollTop = 0;
+    if (focusId) {
+      // the item of the object, or of what holds it
+      let el = null;
+      for (let o = get(focusId); o && !el && o.id !== locId; o = o.parent ? get(o.parent) : null) el = openItem(`obj:${o.id}`, true);
+      if (el && !el.dataset.item.endsWith(`:${focusId}`)) el.querySelector(`#obj-${CSS.escape(focusId)}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      ROOT.querySelectorAll(`#plan [data-mk-id="${CSS.escape(focusId)}"]`).forEach((m) => m.classList.add("flash"));
     }
   }
 
@@ -1221,9 +1392,11 @@ export function mount(element, options = {}) {
     PLAY.rot = (PLAY.rot || 0) + by;
     savePlay();
     setRose(HERE);
-    if (SCENE.loc === HERE && shapeOf(get(HERE))) {
+    if (SCENE.loc === HERE && SCENE.box) {
       const from = SCENE.angle;
-      SCENE.angle = -90 * PLAY.rot;
+      SCENE.angle = SCENE.kind === "graph" ? -90 * viewQ(SCENE.level) : -90 * PLAY.rot;
+      const t = ((SCENE.angle - from) * Math.PI) / 180, [px, py] = SCENE.pan;
+      SCENE.pan = [Math.round((px * Math.cos(t) - py * Math.sin(t)) * 1e6) / 1e6, Math.round((px * Math.sin(t) + py * Math.cos(t)) * 1e6) / 1e6];
       // the arrows on the doors point where the doors now are on screen
       const q = viewQ(HERE);
       ROOT.querySelectorAll("#plan .xi[data-passage]").forEach((el) => {
@@ -1237,7 +1410,6 @@ export function mount(element, options = {}) {
       });
       fitScene(from);
     } else placeExits(HERE, true);
-    drawMap(true);
   }
 
   function route() {
@@ -1254,12 +1426,10 @@ export function mount(element, options = {}) {
     if (location.hash === hash) route(); else location.hash = hash;
   }
 
-  // ---------- mini-map ----------
-  // Shows the locations under one parent ("level"). When every one of them has a shape and an
-  // origin, it draws the assembled floor plan; otherwise a graph laid out from passage directions.
-  // Browsing the map (changing level) does not move the DM; clicking a location does.
+  // ---------- the graph of a level ----------
+  // For a place without a plan: the places under its parent ("level"), laid out from the compass
+  // directions of their passages, drawn in the plan area. Clicking a place goes there.
 
-  const MAP = { here: null, level: null, open: false, angle: null, drawnLevel: null };
   const VEC = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
   // layout only: stairs and ladders read naturally as above / below
   const LAYOUT_VEC = { up: [0, -1], down: [0, 1] };
@@ -1416,12 +1586,12 @@ export function mount(element, options = {}) {
     const nodes = graph.nodes.map((n) => {
       const [x, y] = at(n.id);
       const seen = [...VISITED].some((v) => isWithin(v, n.id));
-      const cls = ["node", n.id === focus || n.id === MAP.here ? "here" : "", isHub(n) ? "shell" : "", n.id === level.id ? "level" : "",
+      const cls = ["node", n.id === focus || n.id === HERE ? "here" : "", isHub(n) ? "shell" : "", n.id === level.id ? "level" : "",
         showSeen ? (seen ? "visited" : "unvisited") : "", n.visibility === "hidden" ? "hidden" : ""].filter(Boolean).join(" ");
-      return `<g class="${cls}" data-go="${esc(n.id)}"><title>${esc(nameOf(n))}</title><g data-upright data-cx="${x}" data-cy="${y}">
+      return `<g class="${cls}" data-go="${esc(n.id)}"${n.id === HERE ? "" : ` data-nb="${esc(n.id)}"`}><g data-upright data-cx="${x}" data-cy="${y}">
         <rect x="${x - NW / 2}" y="${y - NH / 2}" width="${NW}" height="${NH}" rx="8"/>
         <text x="${x}" y="${y + 5}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${esc(short(nameOf(n), 20))}</text>
-        ${hasPlaces(n.id) && n.id !== level.id ? `<g class="down" data-maplevel="${esc(n.id)}"><title>See what is inside</title><circle cx="${x + NW / 2}" cy="${y - NH / 2}" r="11"/><text x="${x + NW / 2}" y="${y - NH / 2 + 5}" text-anchor="middle">+</text></g>` : ""}</g></g>`;
+        ${hasPlaces(n.id) && n.id !== level.id ? `<g class="down"><title>Has places inside</title><circle cx="${x + NW / 2}" cy="${y - NH / 2}" r="11"/><text x="${x + NW / 2}" y="${y - NH / 2 + 5}" text-anchor="middle">+</text></g>` : ""}</g></g>`;
     });
     const pts = [...pos.values(), ...stubAt.values()].map(([x, y]) => [x * UX, y * UY]);
     if (!pts.length) return null;
@@ -1429,72 +1599,11 @@ export function mount(element, options = {}) {
     const x0 = Math.min(...xs) - 120, x1 = Math.max(...xs) + 120, y0 = Math.min(...ys) - 70, y1 = Math.max(...ys) + 70;
     return {
       box: { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 },
-      angle: -90 * viewQ(level.id), min: MAP.open ? [900, 460] : [560, 300],
+      focusAt: focus && pos.has(focus) ? at(focus) : [(x0 + x1) / 2, (y0 + y1) / 2],
+      angle: -90 * viewQ(level.id),
       body: `${lines.join("")}${stubs.join("")}${nodes.join("")}`,
     };
   }
-
-  // every room of the level drawn from its shape, placed by its origin, walls as borders
-  function planSvg(level, focus) {
-    const rooms = kids(level.id).filter((o) => o.type === "location");
-    if (!rooms.length || !rooms.every((r) => r.shape && r.origin)) return null;
-    const C = 20;
-    const showSeen = PLAY.game || VISITED.size > 0;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const groups = rooms.map((r) => {
-      const g = roomGeometry(r, C);
-      x0 = Math.min(x0, g.box.x0); y0 = Math.min(y0, g.box.y0); x1 = Math.max(x1, g.box.x1); y1 = Math.max(y1, g.box.y1);
-      const seen = [...VISITED].some((v) => isWithin(v, r.id));
-      const cls = ["room-plan", r.id === focus || r.id === MAP.here ? "here" : "", showSeen ? (seen ? "visited" : "unvisited") : ""].filter(Boolean).join(" ");
-      // a small room shows only its number ("27 · Salle des os" -> "27"); the full name is on hover
-      const span = Math.min(g.box.x1 - g.box.x0, g.box.y1 - g.box.y0);
-      const full = nameOf(r);
-      const label = full.length * 7 > span + 30 && full.includes(" · ") ? full.split(" · ")[0] : short(full, 26);
-      const [cx, cy] = g.centre;
-      return { cells: `<g class="${cls}" data-go="${esc(r.id)}"><title>${esc(full)}</title>${g.body}</g>`,
-        label: `<g class="plan-label${showSeen ? (seen ? " visited" : " unvisited") : ""}" data-upright data-cx="${cx}" data-cy="${cy}"><text x="${cx}" y="${cy + 4}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${esc(label)}</text></g>` };
-    });
-    return {
-      box: { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0 + 40, h: y1 - y0 + 40 },
-      angle: -90 * (PLAY.rot || 0), min: [600, 300],
-      body: `${groups.map((g) => g.cells).join("")}${groups.map((g) => g.label).join("")}`,
-      plan: true,
-    };
-  }
-
-  function drawMap(animate) {
-    const box = byId("minimap");
-    if (!W || !MAP.level) return;
-    box.classList.toggle("open", MAP.open);
-    ROOT.querySelectorAll("[data-mapopen]").forEach((b) => b.setAttribute("aria-expanded", String(MAP.open)));
-    if (!MAP.open) { box.innerHTML = ""; MAP.drawnLevel = null; return; }
-    const level = get(MAP.level);
-    const focus = childUnder(level.id, MAP.here)?.id;
-    const d = planSvg(level, focus) || graphSvg(level, focus);
-    const from = animate && MAP.drawnLevel === level.id ? MAP.angle : null;
-    const svg = d
-      ? `<svg class="map-svg${d.plan ? " is-plan" : ""}" viewBox="${fitBox(d.box, d.angle, ...d.min).join(" ")}" preserveAspectRatio="xMidYMid meet">
-          <g data-spin data-cx="${d.box.cx}" data-cy="${d.box.cy}">${d.body}</g></svg>`
-      : `<p class="map-empty">No places inside.</p>`;
-
-    const crumbs = [...ancestors(level.id), level]
-      .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(nameOf(a))}</b>` : `<button class="link" data-maplevel="${esc(a.id)}">${esc(nameOf(a))}</button>`))
-      .join('<span class="sep">›</span>');
-    box.innerHTML = `<div class="map-head">
-          <button class="btn" data-maplevel="${esc(level.parent || "")}" ${level.parent ? "" : "disabled"} title="Level above">↑</button>
-          <nav class="map-crumbs">${crumbs}</nav>
-          ${level.id !== MAP.here ? `<button class="btn" data-go="${esc(level.id)}">Go to ${esc(nameOf(level))}</button>` : `<span class="chip">you are here</span>`}
-          <button class="btn" data-mapclose title="Close (M)">✕</button>
-        </div>${svg}
-        <p class="map-key">${PLAY.game || VISITED.size ? `<span class="sw visited">✓</span> visited <span class="sw unvisited"></span> not yet` : ""}
-          ${PLAY.game ? "" : `<span class="map-hint">Turn on game mode to mark visited places.</span>`}</p>`;
-    const el = box.querySelector(".map-svg");
-    if (el) { if (from !== null && from !== undefined) spin(el, from, d.angle); else applyAngle(el, d.angle); }
-    MAP.angle = d ? d.angle : null;
-    MAP.drawnLevel = level.id;
-  }
-
-  function setMap(changes) { Object.assign(MAP, changes); drawMap(false); }
 
   // ---------- scenario (SPEC.md §12) ----------
   // Quests on the left, the scenes (nodes) of the chosen quest as a graph in the middle, joined by
@@ -1827,8 +1936,9 @@ export function mount(element, options = {}) {
   // ---------- events ----------
 
   on(ROOT, "click", (ev) => {
-    if (ev.target.closest("[data-mapopen]")) return setMap({ open: !MAP.open, level: defaultLevel(MAP.here) });
-    if (ev.target.closest("[data-mapclose]")) return setMap({ open: false });
+    const pz = ev.target.closest("[data-pzoom]");
+    if (pz) return zoomBy(Number(pz.dataset.pzoom) > 0 ? 1.25 : 0.8);
+    if (ev.target.closest("[data-recentre]")) return recentre();
     const sh = ev.target.closest("[data-show]");
     if (sh && W) return showToPlayers(get(sh.dataset.show));
     if (ev.target.closest("[data-handout-close]")) return byId("handout").close();
@@ -1861,12 +1971,23 @@ export function mount(element, options = {}) {
     if (it) { const el = it.closest(".item"); return setItem(el, !el.classList.contains("open")); }
     const tb = ev.target.closest("[data-turn]");
     if (tb) return turn(Number(tb.dataset.turn));
-    const lv = ev.target.closest("[data-maplevel]");
-    if (lv) { ev.preventDefault(); if (lv.dataset.maplevel) setMap({ level: lv.dataset.maplevel, open: true }); return; }
     const t = ev.target.closest("[data-go]");
     if (t) { ev.preventDefault(); go(t.dataset.go, t.dataset.focus); }
   });
   on(window, "hashchange", route);
+  on(ROOT, "click", (ev) => { if (NO_CLICK) { NO_CLICK = false; ev.stopPropagation(); ev.preventDefault(); } }, { capture: true });
+  on(ROOT, "pointerdown", dragStart);
+  on(window, "pointermove", dragMove);
+  on(window, "pointerup", dragEnd);
+  on(window, "pointercancel", dragEnd);
+  on(ROOT, "pointermove", showTip);
+  on(ROOT, "pointerleave", showTip);
+  on(ROOT, "wheel", (ev) => {
+    if (!ev.target.closest("#plan") || !SCENE.box) return;
+    ev.preventDefault();
+    const dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
+    zoomBy(Math.exp(-dy * (ev.ctrlKey ? 0.01 : 0.0015)), { x: ev.clientX, y: ev.clientY });
+  }, { passive: false });
   // hovering a marker or an exit on the plan lights its item, and hovering an item lights its marker
   on(ROOT, "mouseover", (ev) => {
     const m = ev.target.closest("[data-mark]");
@@ -1874,7 +1995,7 @@ export function mount(element, options = {}) {
     highlight(ev.target.closest(".item[data-item]")?.dataset.item || null, false);
   });
   let resizeTimer = null;
-  on(window, "resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { fitScene(); if (MAP.open) drawMap(false); }, 80); });
+  on(window, "resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { fitScene(); }, 80); });
   CLEANUP.push(() => clearTimeout(resizeTimer));
   on(ROOT, "change", (ev) => {
     if (ev.target.id === "game") {
@@ -1919,8 +2040,8 @@ export function mount(element, options = {}) {
     if (ev.target !== document.body && !ROOT.contains(ev.target)) return;
     if (ev.key === "Enter" && ev.target.closest("[data-scene]")) goScene(ev.target.closest("[data-scene]").dataset.scene);
     else if (ROOT.dataset.view === "scenario") return;
-    else if (ev.key === "m" || ev.key === "M") setMap({ open: !MAP.open, level: MAP.open ? defaultLevel(MAP.here) : MAP.level });
-    else if (ev.key === "Escape" && MAP.open) setMap({ open: false, level: defaultLevel(MAP.here) });
+    else if (ev.key === "+" || ev.key === "=") zoomBy(1.25);
+    else if (ev.key === "-" || ev.key === "_") zoomBy(0.8);
     else if (ev.key === "[") turn(1);
     else if (ev.key === "]") turn(-1);
   });
