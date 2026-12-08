@@ -9,6 +9,7 @@
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
 import "./shape.js";
 import "./scenario.js";
+import { LOCALES } from "./locales.js";
 
 const DMShape = globalThis.DMShape;
 const DMScenario = globalThis.DMScenario;
@@ -56,6 +57,7 @@ export const ICONS = {
   "lift-up": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 17V8"/><path d="m8.5 11 3.5-3.5 3.5 3.5"/>',
   "lift-down": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v9"/><path d="m8.5 13 3.5 3.5 3.5-3.5"/>',
   "trapdoor-up": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 18v-6"/><path d="m9.5 14.5 2.5-2.5 2.5 2.5"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   recentre: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/>',
   "trapdoor-down": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/>',
 };
@@ -96,6 +98,21 @@ const PASSAGE_MARKS = {
   clue: "Clue in the passage", event: "Event in the passage", npc: "NPC in the passage",
 };
 
+// ---------- interface language ----------
+// The viewer's own words (never the world's texts) go through t(): the English text is the key.
+// options.locale: "en" (default), "fr", or an object { "English text": "translation" } over English.
+let STR = {};
+const t = (s, ...a) => String(STR[s] ?? s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const EN = JSON.parse(JSON.stringify({ DIRS, TYPE_LABELS, NATURES, CLOSURES, RARITIES, ATTITUDES, PASSAGE_MARKS }));
+function setLocale(locale) {
+  STR = typeof locale === "object" && locale ? locale : LOCALES[locale] || {};
+  for (const [k, v] of Object.entries(EN.DIRS)) DIRS[k].label = t(v.label);
+  for (const [name, map] of Object.entries({ TYPE_LABELS, NATURES, CLOSURES, RARITIES, ATTITUDES, PASSAGE_MARKS }))
+    for (const [k, v] of Object.entries(EN[name])) map[k] = t(v);
+}
+
+const tr = (...a) => t(...a);
+
 // escapes text for HTML
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -103,25 +120,25 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 function template(opts) {
   const home = opts.home && opts.home.href
-    ? `<a class="home-link" href="${esc(opts.home.href)}" title="${esc(opts.home.title || "")}">${esc(opts.home.label || "Home")}</a>` : "";
+    ? `<a class="home-link" href="${esc(opts.home.href)}" title="${esc(opts.home.title || "")}">${esc(opts.home.label || t("Home"))}</a>` : "";
   const actions = (opts.actions || []).map((a, i) => `<button class="btn" data-action="${i}">${esc(a.label)}</button>`).join("");
   return `<header class="topbar">
     <h1>${home}<span id="world-title">OpenWorld Viewer</span></h1>
-    <nav class="modes" aria-label="View">
-      <button data-mode="map" aria-pressed="true" title="The places, room by room">Map</button>
-      <button data-mode="scenario" aria-pressed="false" title="The quests, their scenes and the clues between them">Scenario</button>
+    <nav class="modes" aria-label="${t("View")}">
+      <button data-mode="map" aria-pressed="true" title="${t("The places, room by room")}">${t("Map")}</button>
+      <button data-mode="scenario" aria-pressed="false" title="${t("The quests, their scenes and the clues between them")}">${t("Scenario")}</button>
     </nav>
-    <input id="jump" list="jump-list" placeholder="Go to a place…" autocomplete="off">
+    <input id="jump" list="jump-list" placeholder="${t("Go to a place…")}" autocomplete="off">
     <datalist id="jump-list"></datalist>
-    <label class="toggle" title="In game mode, every place you go to is marked as visited">
-      <input id="game" type="checkbox"> Game mode
-    </label>
-    ${opts.onOpenFile ? `<label class="btn">Open a file<input data-file type="file" accept=".owf,.json,application/json" hidden></label>` : ""}
+    ${opts.gameToggle === false ? `<input id="game" type="checkbox" hidden>` : `<label class="toggle" title="${t("In game mode, every place you go to is marked as visited")}">
+      <input id="game" type="checkbox"> ${t("Game mode")}
+    </label>`}
+    ${opts.onOpenFile ? `<label class="btn">${t("Open a file")}<input data-file type="file" accept=".owf,.json,application/json" hidden></label>` : ""}
     <details class="menu">
-      <summary class="btn">Menu</summary>
+      <summary class="btn">${t("Menu")}</summary>
       <div class="menu-list">
-        <button class="btn" data-reset="visited">Reset visited places</button>
-        <button class="btn" data-reset="all">Reset the whole game</button>
+        <button class="btn" data-reset="visited">${t("Reset visited places")}</button>
+        <button class="btn" data-reset="all">${t("Reset the whole game")}</button>
         ${actions ? `<hr>${actions}` : ""}
       </div>
     </details>
@@ -130,18 +147,18 @@ function template(opts) {
   <div class="crumbbar">
     <nav id="breadcrumb" class="breadcrumb"></nav>
     <div class="turn">
-      <button class="turn-btn" data-pzoom="-1" title="Zoom out ( − or the mouse wheel)" aria-label="Zoom out">−</button>
-      <button class="turn-btn" data-pzoom="1" title="Zoom in ( + or the mouse wheel)" aria-label="Zoom in">+</button>
-      <button class="turn-btn" data-recentre title="Back to this place" aria-label="Re-centre the view">${icon("recentre")}</button>
+      <button class="turn-btn" data-pzoom="-1" title="${t("Zoom out ( − or the mouse wheel)")}" aria-label="${t("Zoom out")}">−</button>
+      <button class="turn-btn" data-pzoom="1" title="${t("Zoom in ( + or the mouse wheel)")}" aria-label="${t("Zoom in")}">+</button>
+      <button class="turn-btn" data-recentre title="${t("Back to this place")}" aria-label="${t("Re-centre the view")}">${icon("recentre")}</button>
       <span class="turn-gap"></span>
-      <button class="turn-btn" data-turn="1" title="Turn the view 90° left ( [ )" aria-label="Turn the view left">↺</button>
-      <svg id="rose" class="rose" viewBox="0 0 40 40" width="40" height="40" role="img" aria-label="Compass: north at the top">
+      <button class="turn-btn" data-turn="1" title="${t("Turn the view 90° left ( [ )")}" aria-label="${t("Turn the view left")}">↺</button>
+      <svg id="rose" class="rose" viewBox="0 0 40 40" width="40" height="40" role="img" aria-label="${t("Compass: {0} at the top", t("north"))}">
         <circle cx="20" cy="20" r="13" fill="none" stroke="currentColor" stroke-opacity=".35"/>
         <path d="M20 6 L24 20 L20 18 L16 20 Z" fill="var(--accent)"/>
         <path d="M20 34 L16 20 L20 22 L24 20 Z" fill="currentColor" fill-opacity=".45"/>
         <text x="20" y="5" text-anchor="middle" font-size="7" font-weight="700" fill="var(--accent)">N</text>
       </svg>
-      <button class="turn-btn" data-turn="-1" title="Turn the view 90° right ( ] )" aria-label="Turn the view right">↻</button>
+      <button class="turn-btn" data-turn="-1" title="${t("Turn the view 90° right ( ] )")}" aria-label="${t("Turn the view right")}">↻</button>
     </div>
   </div>
 
@@ -151,33 +168,34 @@ function template(opts) {
     <div class="edge ne" data-dir="ne"></div>
     <div class="edge w" data-dir="w"></div>
     <article id="room" class="room"></article>
-    <aside id="side" class="side" aria-label="Description and notes"></aside>
+    <aside id="side" class="side" aria-label="${t("Description and notes")}"></aside>
     <div id="plan" class="plan-area"></div>
-    <aside id="detail" class="detail" aria-live="polite" aria-label="Card"></aside>
+    <aside id="detail" class="detail" aria-live="polite" aria-label="${t("Card")}"></aside>
     <details id="legend" class="legend">
-      <summary>Legend</summary>
+      <summary>${t("Legend")}</summary>
       <div class="legend-body">
         <ul class="legend-types">
-          <li><span class="sw t-trap"></span> Trap</li>
-          <li><span class="sw t-mob"></span> Creatures</li>
-          <li><span class="sw t-loot"></span> Loot</li>
-          <li><span class="sw t-clue"></span> Clue</li>
-          <li><span class="sw t-document"></span> Document</li>
-          <li><span class="sw t-npc"></span> NPC</li>
-          <li><span class="sw t-event"></span> Event</li>
-          <li><span class="sw t-fixture"></span> Feature</li>
-          <li><span class="sw t-passage"></span> Door, passage</li>
+          <li><span class="sw t-trap"></span> ${t("Trap")}</li>
+          <li><span class="sw t-mob"></span> ${t("Creatures")}</li>
+          <li><span class="sw t-loot"></span> ${t("Loot")}</li>
+          <li><span class="sw t-clue"></span> ${t("Clue")}</li>
+          <li><span class="sw t-document"></span> ${t("Document")}</li>
+          <li><span class="sw t-npc"></span> ${t("NPC")}</li>
+          <li><span class="sw t-event"></span> ${t("Event")}</li>
+          <li><span class="sw t-fixture"></span> ${t("Feature")}</li>
+          <li><span class="sw t-passage"></span> ${t("Door, passage")}</li>
         </ul>
         <ul class="legend-states">
-          <li><span class="mk-demo"></span> in plain sight</li>
-          <li><span class="mk-demo check"></span> to discover (a roll; DC on hover)</li>
-          <li><span class="mk-demo done"></span> dealt with: taken, defeated, disarmed…</li>
-          <li><span class="xi-demo">→</span> way out; where it leads on hover</li>
-          <li><span class="xi-demo hidden">→</span> passage hidden on this side</li>
-          <li><span class="xi-demo" data-icon="stairs-up"></span><span class="xi-demo" data-icon="ladder"></span><span class="xi-demo" data-icon="lift-up"></span><span class="xi-demo" data-icon="trapdoor-down"></span> stairs, ladder, dumbwaiter, trapdoor</li>
-          <li><span class="xi-demo" data-icon="door"></span> in, out</li>
-          <li><span class="wall-demo"></span> wall <span class="door-demo"></span> door</li>
-          <li><span class="vis-demo">✓</span> place visited (game mode)</li>
+          <li><span class="mk-demo"></span> ${t("in plain sight")}</li>
+          <li><span class="mk-demo check"></span> ${t("to discover (a roll; DC on hover)")}</li>
+          <li><span class="mk-demo done"></span> ${t("dealt with: taken, defeated, disarmed…")}</li>
+          <li><span class="xi-demo">→</span> ${t("way out; where it leads on hover")}</li>
+          <li><span class="xi-demo hidden">→</span> ${t("passage hidden on this side")}</li>
+          <li><span class="xi-demo" data-icon="stairs-up"></span><span class="xi-demo" data-icon="ladder"></span><span class="xi-demo" data-icon="lift-up"></span><span class="xi-demo" data-icon="trapdoor-down"></span> ${t("stairs, ladder, dumbwaiter, trapdoor")}</li>
+          <li><span class="xi-demo" data-icon="door"></span> ${t("in, out")}</li>
+          <li><span class="wall-demo"></span> ${t("wall")} <span class="door-demo"></span> ${t("door")}</li>
+          <li><span class="vis-demo">✓</span> ${t("place visited (game mode)")}</li>
+          ${opts.pins ? `<li><span class="pin-demo">${icon("pin")}</span> ${t("marked by the page (the party…)")}</li>` : ""}
         </ul>
         <p id="legend-scale" class="legend-scale"></p>
       </div>
@@ -189,21 +207,21 @@ function template(opts) {
   </main>
 
   <main id="scenario" class="scenario" hidden>
-    <aside id="sc-quests" class="sc-side" aria-label="Quests"></aside>
+    <aside id="sc-quests" class="sc-side" aria-label="${t("Quests")}"></aside>
     <div class="sc-mid">
-      <div class="sc-zoom" role="group" aria-label="Zoom">
-        <button class="btn" data-zoom="-1" title="Zoom out">−</button>
-        <button class="btn" data-zoom="0" title="Show everything">Fit</button>
-        <button class="btn" data-zoom="1" title="Zoom in">+</button>
+      <div class="sc-zoom" role="group" aria-label="${t("Zoom")}">
+        <button class="btn" data-zoom="-1" title="${t("Zoom out")}">−</button>
+        <button class="btn" data-zoom="0" title="${t("Show everything")}">${t("Fit")}</button>
+        <button class="btn" data-zoom="1" title="${t("Zoom in")}">+</button>
       </div>
-      <div id="sc-graph" class="sc-graph" aria-label="Scenes and clues"></div>
+      <div id="sc-graph" class="sc-graph" aria-label="${t("Scenes and clues")}"></div>
     </div>
-    <aside id="sc-detail" class="sc-detail" aria-live="polite" aria-label="Card"></aside>
+    <aside id="sc-detail" class="sc-detail" aria-live="polite" aria-label="${t("Card")}"></aside>
   </main>
 
-  <dialog id="handout" class="handout-dialog" aria-label="Document for the players">
+  <dialog id="handout" class="handout-dialog" aria-label="${t("Document for the players")}">
     <div class="handout-body"></div>
-    <form method="dialog"><button class="btn" data-handout-close>Close</button></form>
+    <form method="dialog"><button class="btn" data-handout-close>${t("Close")}</button></form>
   </dialog>
 
   <!-- the hatching of difficult terrain, shared by every plan in the viewer -->
@@ -237,11 +255,15 @@ export function mount(element, options = {}) {
   const ROOT = typeof element === "string" ? document.querySelector(element) : element;
   if (!ROOT) throw new Error("OpenWorldViewer.mount: no element to draw into.");
   if (CURRENT) CURRENT.destroy();
-  const OPT = options;
+  const OPT = { ...options };
+  setLocale(OPT.locale);
   const world = typeof OPT.world === "string" ? JSON.parse(OPT.world) : OPT.world;
-  if (!world || !Array.isArray(world.objects)) throw new Error("This file is not a valid OpenWorld Format file.");
+  if (!world || !Array.isArray(world.objects)) throw new Error(t("This file is not a valid OpenWorld Format file."));
 
   ROOT.classList.add("owv");
+  ROOT.lang = t("en");
+  // the headings the stylesheet writes itself
+  for (const [k, v] of [["read", "Read aloud"], ["notes", "DM notes"], ["then", "Then appears"]]) ROOT.style.setProperty(`--owv-t-${k}`, JSON.stringify(t(v)));
   ROOT.innerHTML = template(OPT);
   ROOT.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
   const byId = (id) => ROOT.querySelector(`#${id}`);
@@ -325,12 +347,12 @@ export function mount(element, options = {}) {
     }
     if (o.type === "clue" && o.content) {
       const t = o.content.replace(/\s+/g, " ").trim();
-      return `Clue “${t.length > 48 ? `${t.slice(0, 46)}…` : t}”`;
+      return tr("Clue “{0}”", t.length > 48 ? `${t.slice(0, 46)}…` : t);
     }
     if (o.type === "document" && (o.form || o.text)) {
       if (o.form) return o.form[0].toUpperCase() + o.form.slice(1);
       const t = o.text.replace(/\s+/g, " ").trim();
-      return `Document “${t.length > 48 ? `${t.slice(0, 46)}…` : t}”`;
+      return tr("Document “{0}”", t.length > 48 ? `${t.slice(0, 46)}…` : t);
     }
     return TYPE_LABELS[o.type] || o.id;
   }
@@ -394,14 +416,14 @@ export function mount(element, options = {}) {
   function check(c) {
     if (!c) return "";
     if (typeof c === "string") return esc(c);
-    return `${esc(c.skill)} DD ${esc(c.dc)}${c.note ? ` (${esc(c.note)})` : ""}`;
+    return `${t("{0} DC {1}", esc(c.skill), esc(c.dc))}${c.note ? ` (${esc(c.note)})` : ""}`;
   }
 
   function visibilityChips(o, { visibility = o.visibility, discovery = o.discovery } = {}) {
     const out = [];
-    if (visibility === "hidden") out.push(`<span class="chip hidden">hidden${discovery ? ` · ${check(discovery)}` : ""}</span>`);
+    if (visibility === "hidden") out.push(`<span class="chip hidden">${t("hidden")}${discovery ? ` · ${check(discovery)}` : ""}</span>`);
     else if (discovery) out.push(`<span class="chip">${check(discovery)}</span>`);
-    if (visibility === "dm-only") out.push(`<span class="chip dm">DM only</span>`);
+    if (visibility === "dm-only") out.push(`<span class="chip dm">${t("DM only")}</span>`);
     if (o.presence) out.push(`<span class="chip presence">${esc(o.presence)}</span>`);
     return out.join("");
   }
@@ -445,9 +467,9 @@ export function mount(element, options = {}) {
   const checkOf = (o) => (o.visibility === "hidden" ? o.discovery : o.type === "trap" ? o.detect : null);
   function objectFlags(o) {
     const out = [];
-    if (needsCheck(o)) out.push({ key: `${o.id}:found`, label: o.type === "trap" ? "spotted" : "found" });
-    if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: DONE_LABELS[o.type] });
-    if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: "disarmed" });
+    if (needsCheck(o)) out.push({ key: `${o.id}:found`, label: t(o.type === "trap" ? "spotted" : "found") });
+    if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]) });
+    if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: t("disarmed") });
     return out;
   }
   // dealt with: nothing left to do about it
@@ -478,7 +500,7 @@ export function mount(element, options = {}) {
     if (isDoor(p)) return isOpen(p) ? "door-open" : "door-closed";
     return "other";
   }
-  const doorToggle = (p) => (isDoor(p) ? `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${isOpen(p) ? " checked" : ""}>open</label>` : "");
+  const doorToggle = (p) => (isDoor(p) ? `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${isOpen(p) ? " checked" : ""}>${t("open")}</label>` : "");
 
   // reflect flags on the page without re-rendering (keeps hover cards and scroll)
   function refreshFlags() {
@@ -524,7 +546,7 @@ export function mount(element, options = {}) {
     const q = viewQ(id);
     const rose = byId("rose");
     rose.style.transform = `rotate(${-90 * q}deg)`;
-    rose.setAttribute("aria-label", `Compass: ${{ n: "north", e: "east", s: "south", w: "west" }[DMShape.COMPASS4[mod(q, 4)]]} at the top`);
+    rose.setAttribute("aria-label", t("Compass: {0} at the top", t({ n: "north", e: "east", s: "south", w: "west" }[DMShape.COMPASS4[mod(q, 4)]])));
   }
 
   // Turns an SVG drawing: groups marked data-spin rotate about their centre, data-upright ones
@@ -557,18 +579,18 @@ export function mount(element, options = {}) {
   function renderObject(o) {
     const hidden = o.visibility === "hidden";
     const parts = [];
-    const kv = (k, v) => (v ? `<div class="kv">${k}: <b>${v}</b></div>` : "");
+    const kv = (k, v) => (v ? `<div class="kv">${t(k)}${t(":")} <b>${v}</b></div>` : "");
 
     switch (o.type) {
       case "mob":
         parts.push(`<ul>${(o.creatures || []).map((c) =>
           `<li>${c.count && c.count > 1 ? `${c.count} × ` : ""}${esc(c.name)}${c.catalog ? ` <span class="kv">${esc(c.catalog)}</span>` : ""}</li>`).join("")}</ul>`);
         parts.push(md(o.behavior));
-        if (o.from) parts.push(`<div class="kv">template: ${esc(nameOf(get(o.from)))}</div>`);
-        if (kids(o.id).length) parts.push(`<div class="kv">They carry what is listed below: it is the party's once they are defeated.</div>`);
+        if (o.from) parts.push(`<div class="kv">${t("template:")} ${esc(nameOf(get(o.from)))}</div>`);
+        if (kids(o.id).length) parts.push(`<div class="kv">${t("They carry what is listed below: it is the party's once they are defeated.")}</div>`);
         break;
       case "loot": {
-        const coins = o.coins ? Object.entries(o.coins).filter(([, v]) => v).map(([k, v]) => `${v} ${COINS[k] || k}`).join(", ") : "";
+        const coins = o.coins ? Object.entries(o.coins).filter(([, v]) => v).map(([k, v]) => `${v} ${t(COINS[k] || k)}`).join(", ") : "";
         parts.push(`<ul>${(o.items || []).map((i) =>
           `<li>${i.quantity && i.quantity > 1 ? `${i.quantity} × ` : ""}${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
         parts.push(kv("container", esc(o.container)));
@@ -576,35 +598,35 @@ export function mount(element, options = {}) {
       }
       case "clue":
         parts.push(md(o.content));
-        if (o.targets?.length) parts.push(`<div class="kv">points to: ${o.targets.map((t) => goTarget(t)).join(", ")}</div>`);
+        if (o.targets?.length) parts.push(`<div class="kv">${t("points to:")} ${o.targets.map((t) => goTarget(t)).join(", ")}</div>`);
         if (o.leads_to?.length || W.sc.clueNode.get(o.id)?.node) {
           const from = W.sc.clueNode.get(o.id)?.node;
-          parts.push(`<div class="kv sc-line">${from ? `scene: ${nodeLink(from)}` : ""}${from && o.leads_to?.length ? " · " : ""}${o.leads_to?.length ? `leads to: ${o.leads_to.map((t) => nodeLink(t)).join(", ")}` : ""}</div>`);
+          parts.push(`<div class="kv sc-line">${from ? `${t("scene:")} ${nodeLink(from)}` : ""}${from && o.leads_to?.length ? " · " : ""}${o.leads_to?.length ? `${t("leads to:")} ${o.leads_to.map((t) => nodeLink(t)).join(", ")}` : ""}</div>`);
         }
         break;
       case "npc":
         parts.push(kv("role", esc(o.role)), kv("attitude", esc(ATTITUDES[o.attitude] || o.attitude)));
-        if (o.personality) parts.push(`<div class="kv">personality:</div>${md(o.personality)}`);
-        if (o.goals) parts.push(`<div class="kv">goals:</div>${md(o.goals)}`);
+        if (o.personality) parts.push(`<div class="kv">${t("personality:")}</div>${md(o.personality)}`);
+        if (o.goals) parts.push(`<div class="kv">${t("goals:")}</div>${md(o.goals)}`);
         break;
       case "trap":
         parts.push(kv("trigger", esc(o.trigger)), kv("detect", check(o.detect)), kv("disarm", check(o.disarm)), kv("save", check(o.save)));
         parts.push(md(o.effect));
         const dmg = o.ext?.dnd5e?.damage || o.ext?.["dnd5e-2024"]?.damage;
         if (dmg) parts.push(kv("damage", esc(dmg)));
-        if (o.armed === false) parts.push(`<div class="kv">not armed at the start</div>`);
-        if (o.resets) parts.push(`<div class="kv">resets</div>`);
+        if (o.armed === false) parts.push(`<div class="kv">${t("not armed at the start")}</div>`);
+        if (o.resets) parts.push(`<div class="kv">${t("resets")}</div>`);
         break;
       case "fixture":
         parts.push(md(o.interactions));
         break;
       case "event":
         parts.push(kv("when", esc(o.trigger)), md(o.effect));
-        if (o.repeat === "each") parts.push(`<div class="kv">repeats</div>`);
+        if (o.repeat === "each") parts.push(`<div class="kv">${t("repeats")}</div>`);
         break;
       case "encounter-table":
         if (o.mode === "sequence") {
-          parts.push(`<div class="kv">in order, one entry each time${o.when ? `: <b>${esc(o.when)}</b>` : ""}</div>`);
+          parts.push(`<div class="kv">${t("in order, one entry each time")}${o.when ? `: <b>${esc(o.when)}</b>` : ""}</div>`);
           parts.push(`<ol class="seq">${(o.entries || []).map((e, i) => {
             const key = `${o.id}:seq:${i}`;
             return `<li><label class="flag"><input type="checkbox" data-flag="${esc(key)}"${flagged(key) ? " checked" : ""}></label> ${entryText(e)}</li>`;
@@ -617,8 +639,8 @@ export function mount(element, options = {}) {
       case "document":
         parts.push(kv("form", esc(o.form)));
         if (o.text) parts.push(`<div class="handout">${md(o.text)}</div>`);
-        parts.push(`<button class="btn show-players" data-show="${esc(o.id)}">Show to the players</button>`);
-        if (kids(o.id).some((c) => c.type === "clue")) parts.push(`<div class="kv">Giving it to the players marks the clues it holds as seen.</div>`);
+        parts.push(`<button class="btn show-players" data-show="${esc(o.id)}">${t("Show to the players")}</button>`);
+        if (kids(o.id).some((c) => c.type === "clue")) parts.push(`<div class="kv">${t("Giving it to the players marks the clues it holds as seen.")}</div>`);
         break;
       case "service":
         parts.push(`<ul>${(o.offers || []).map((s) => `<li>${esc(s.name)}${s.price ? ` — ${esc(s.price)}` : ""}</li>`).join("")}</ul>`);
@@ -628,7 +650,7 @@ export function mount(element, options = {}) {
     if (o.type !== "clue") parts.unshift(md(o.description));
     if (o.where) parts.unshift(kv("where", esc(o.where)));
     const opens = W.keys.get(o.id);
-    if (opens) parts.push(`<div class="kv">opens: ${opens.map((p) => goTarget(p.id)).join(", ")}</div>`);
+    if (opens) parts.push(`<div class="kv">${t("opens:")} ${opens.map((p) => goTarget(p.id)).join(", ")}</div>`);
     if (o.notes) parts.push(`<div class="notes">${md(o.notes)}</div>`);
 
     const nested = kids(o.id).filter((c) => c.type !== "location" && c.type !== "passage");
@@ -731,15 +753,15 @@ export function mount(element, options = {}) {
     const left = a.slice(i, -1), entered = b.slice(i, -1);
     return {
       left: left[0] || null, entered,
-      text: [left.length ? `You leave ${nameOf(left[0])}` : "", entered.length ? `You enter ${entered.map(nameOf).join(" › ")}` : ""].filter(Boolean).join(" · "),
+      text: [left.length ? t("You leave {0}", nameOf(left[0])) : "", entered.length ? t("You enter {0}", entered.map(nameOf).join(" › ")) : ""].filter(Boolean).join(" · "),
     };
   }
 
   function revealChips(side) {
     const out = [];
-    if (side.visibility === "hidden" && !side.discovery && side.revealed_by) out.push(`<span class="chip hidden">cannot be found from here</span>`);
-    if (side.revealed_by === "other-side") out.push(`<span class="chip">revealed once opened from the other side</span>`);
-    else if (side.revealed_by) out.push(`<span class="chip">revealed by: ${goTarget(side.revealed_by)}</span>`);
+    if (side.visibility === "hidden" && !side.discovery && side.revealed_by) out.push(`<span class="chip hidden">${t("cannot be found from here")}</span>`);
+    if (side.revealed_by === "other-side") out.push(`<span class="chip">${t("revealed once opened from the other side")}</span>`);
+    else if (side.revealed_by) out.push(`<span class="chip">${t("revealed by:")} ${goTarget(side.revealed_by)}</span>`);
     return out.join("");
   }
 
@@ -751,27 +773,27 @@ export function mount(element, options = {}) {
       NATURES[p.nature] || p.nature,
       dir ? dir.label : null,
       CLOSURES[p.closure],
-      p.lock ? `serrure : ${check(p.lock)}` : null,
-      !canGo ? "one way — cannot be taken from here" : (p.flow && p.flow !== "both" ? "one way" : null),
+      p.lock ? t("lock: {0}", check(p.lock)) : null,
+      !canGo ? t("one way — cannot be taken from here") : (p.flow && p.flow !== "both" ? t("one way") : null),
     ].filter(Boolean);
     const contents = kids(p.id).filter((c) => c.type !== "location");
     const tr = transition(x.from, other).text;
     return `<div class="exit${hidden ? " is-hidden" : ""}${canGo ? "" : " blocked"}">
       <div class="exit-head">
-        <span class="arrow" title="${esc(dir ? dir.label : "no direction")}">${exitMark(side.direction, cell, p.nature)}</span>
+        <span class="arrow" title="${esc(dir ? dir.label : t("no direction"))}">${exitMark(side.direction, cell, p.nature)}</span>
         <div>
           ${goLink(other, destLabel(other, x.from))}
           ${side.label ? `<div class="meta">${esc(side.label)}</div>` : ""}
           ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
-          ${p.key?.length ? `<div class="meta">key: ${p.key.map(goTarget).join(", ")}</div>` : ""}
+          ${p.key?.length ? `<div class="meta">${t("key:")} ${p.key.map(goTarget).join(", ")}</div>` : ""}
           ${isDoor(p) ? `<div class="meta">${doorToggle(p)}</div>` : ""}
         </div>
       </div>
       ${tr ? `<div class="transition">⇥ ${esc(tr)}</div>` : ""}
-      ${hidden || side.revealed_by ? `<div class="chips">${hidden ? visibilityChips({}, side) : ""}${revealChips(side)}${hidden ? flagBoxes([{ key: sideKey(p, x.here), label: "found" }]) : ""}</div>` : ""}
+      ${hidden || side.revealed_by ? `<div class="chips">${hidden ? visibilityChips({}, side) : ""}${revealChips(side)}${hidden ? flagBoxes([{ key: sideKey(p, x.here), label: t("found") }]) : ""}</div>` : ""}
       ${side.description ? `<div class="side-desc">${md(side.description)}</div>` : ""}
       ${p.description ? `<div class="meta">${md(p.description)}</div>` : ""}
-      ${contents.length ? `<details class="sub"><summary>${esc(sortObjects(contents).map((c) => `${TYPE_LABELS[c.type]}${c.visibility === "hidden" ? " (hidden)" : ""}`).join(", "))}</summary>
+      ${contents.length ? `<details class="sub"><summary>${esc(sortObjects(contents).map((c) => `${TYPE_LABELS[c.type]}${c.visibility === "hidden" ? t(" (hidden)") : ""}`).join(", "))}</summary>
         ${sortObjects(contents).map(renderObject).join("")}</details>` : ""}
     </div>`;
   }
@@ -802,10 +824,10 @@ export function mount(element, options = {}) {
     const hidden = side.visibility === "hidden";
     const found = hidden && flagged(sideKey(p, x.here));
     const closed = p.lock || p.closure === "locked" || p.closure === "barred";
-    const lockTip = [CLOSURES[p.closure] ? CLOSURES[p.closure][0].toUpperCase() + CLOSURES[p.closure].slice(1) : "Serrure",
-      p.key?.length ? `key: ${p.key.map((k) => nameOf(get(k))).join(", ")}` : ""].filter(Boolean).join(" — ");
-    const label = `${dir ? dir.label : "no direction"}: ${destLabel(x.other, x.from)}`;
-    const tip = hidden ? `Passage hidden on this side${side.discovery ? ` (${typeof side.discovery === "string" ? side.discovery : `${side.discovery.skill} DC ${side.discovery.dc}`})` : ""}` : "";
+    const lockTip = [CLOSURES[p.closure] ? CLOSURES[p.closure][0].toUpperCase() + CLOSURES[p.closure].slice(1) : t("Lock"),
+      p.key?.length ? `${t("key:")} ${p.key.map((k) => nameOf(get(k))).join(", ")}` : ""].filter(Boolean).join(" — ");
+    const label = `${dir ? dir.label : t("no direction")}: ${destLabel(x.other, x.from)}`;
+    const tip = hidden ? `${t("Passage hidden on this side")}${side.discovery ? ` (${typeof side.discovery === "string" ? side.discovery : t("{0} DC {1}", side.discovery.skill, side.discovery.dc)})` : ""}` : "";
     return `<div class="xi pos-${CARD_POS[cell]}${hidden ? " is-hidden" : ""}${found ? " is-found" : ""}${canGo ? "" : " blocked"}${anchor ? " on-plan" : ""}" data-key="${esc(`${p.id}:${x.here}`)}" data-passage="${esc(p.id)}"${hidden ? ` data-side="${esc(sideKey(p, x.here))}"` : ""} ${anchor || ""}>
       <button class="xi-btn" data-go="${esc(x.other)}" aria-label="${esc(label)}"${anchor ? ` title="${esc(`→ ${destLabel(x.other, x.from)}`)}"` : ""}>${exitMark(side.direction, cell, p.nature)}
         <span class="badges">${contentBadges(p)}</span>
@@ -1008,7 +1030,7 @@ export function mount(element, options = {}) {
         ${around.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
       </g></svg>
-      <div class="marks">${around.map(({ r, g }) => farMarks(r, g)).join("")}${sceneMarks(loc, here)}</div>
+      <div class="marks">${around.map(({ r, g }) => farMarks(r, g) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
       <div class="plan-tip" hidden></div>`;
     setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
   }
@@ -1029,7 +1051,7 @@ export function mount(element, options = {}) {
       <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
         ${parts.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
       </g></svg>
-      <div class="marks">${parts.map(({ r, g }) => farMarks(r, g)).join("")}</div>
+      <div class="marks">${parts.map(({ r, g }) => farMarks(r, g) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens on the whole of it: the closest view is the farthest
     setScene({ kind: "inside", loc: loc.id, box: full, full, angle: -90 * (PLAY.rot || 0), maxPx: MAX_CELL_PX / SCENE_C });
@@ -1041,14 +1063,14 @@ export function mount(element, options = {}) {
     const focus = loc.id === level.id ? null : loc.id;
     const d = graphSvg(level, focus);
     if (!d) {
-      byId("plan").innerHTML = `<p class="map-empty">No map for this place.</p>`;
+      byId("plan").innerHTML = `<p class="map-empty">${t("No map for this place.")}</p>`;
       Object.assign(SCENE, { kind: null, loc: null, box: null });
       return updateViewButtons();
     }
     const [cx, cy] = d.focusAt;
     byId("plan").innerHTML = `<svg class="scene-svg map-svg graph-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${cx}" data-cy="${cy}">${d.body}</g></svg>
-      <div class="marks"></div>
+      <div class="marks">${d.pins}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens on the place and the ones next to it; zooming out shows the whole level
     setScene({ kind: "graph", loc: loc.id, level: level.id, box: { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
@@ -1062,6 +1084,10 @@ export function mount(element, options = {}) {
     else if (SCENE.kind === "graph") renderGraph(get(SCENE.loc));
   }
 
+  // the page's pins (options.pins): on each drawn place that is, or holds, the pinned location
+  const pinsIn = (r, exact) => (OPT.pins || []).filter((p) => p && p.location && get(p.location) && (exact ? p.location === r.id : isWithin(p.location, r.id)));
+  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin" data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
+
   // HTML markers anchored to plan coordinates (they stay level when the plan turns)
   function sceneMarks(loc, geo) {
     const out = [];
@@ -1070,7 +1096,7 @@ export function mount(element, options = {}) {
       const o = get(geo.legend[g]);
       if (!o || o.type === "passage") continue;
       const check = needsCheck(o) ? checkOf(o) : null;
-      const tip = `${TYPE_LABELS[o.type]}: ${nameOf(o)}${needsCheck(o) ? ` — to be discovered${check ? ` (${typeof check === "string" ? check : `${check.skill} DC ${check.dc}`})` : ""}` : ""}`;
+      const tip = `${TYPE_LABELS[o.type]}: ${nameOf(o)}${needsCheck(o) ? ` — ${t("to be discovered")}${check ? ` (${typeof check === "string" ? check : t("{0} DC {1}", check.skill, check.dc)})` : ""}` : ""}`;
       for (const [x, y] of pts) {
         out.push(`<button class="mk t-${esc(o.type)}${needsCheck(o) ? " check" : ""}${flagged(`${o.id}:found`) ? " found" : ""}${isDone(o) ? " done" : ""}" data-ax="${x}" data-ay="${y}" data-mark="obj:${esc(o.id)}" data-mk-id="${esc(o.id)}" title="${esc(tip)}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
       }
@@ -1230,11 +1256,11 @@ export function mount(element, options = {}) {
   const exitOfKey = (key) => { const [, id, end] = key.split(":"); return exitsOf(HERE).find((e) => e.p.id === id && e.here === end); };
 
   function itemState(key) {
-    const check = `<span class="st check">to discover</span>`;
+    const check = `<span class="st check">${t("to discover")}</span>`;
     if (key.startsWith("obj:")) {
       const o = get(key.slice(4));
       if (!o) return "";
-      if (isDone(o)) return `<span class="st done">dealt with</span>`;
+      if (isDone(o)) return `<span class="st done">${t("dealt with")}</span>`;
       return needsCheck(o) && !flagged(`${o.id}:found`) ? check : "";
     }
     const x = exitOfKey(key);
@@ -1253,12 +1279,12 @@ export function mount(element, options = {}) {
   const objItem = (o) => ({ type: o.type, html: item(`obj:${o.id}`, o.type, nameOf(o), objectFlags(o), typeIcon(o.type), isDone(o) ? " done" : "") });
   const exitLead = (x) => `<span class="ticon t-passage">${exitMark(x.side.direction, screenCell(x.side.direction, viewQ(HERE)), x.p.nature)}</span>`;
   const exitItem = (x) => ({ type: "passage", html: item(`exit:${x.p.id}:${x.here}`, "passage", destLabel(x.other, x.from),
-    x.side.visibility === "hidden" ? [{ key: sideKey(x.p, x.here), label: "found" }] : [], exitLead(x)) });
+    x.side.visibility === "hidden" ? [{ key: sideKey(x.p, x.here), label: t("found") }] : [], exitLead(x)) });
 
   function groups(entries) {
-    return GROUPS.filter(([t]) => entries.some((e) => e.type === t)).map(([t, label]) => {
-      const list = entries.filter((e) => e.type === t);
-      return `<details class="grp t-${t}" open><summary>${typeIcon(t)}<span class="grp-name">${label}</span><span class="count">${list.length}</span></summary>
+    return GROUPS.filter(([ty]) => entries.some((e) => e.type === ty)).map(([ty, label]) => {
+      const list = entries.filter((e) => e.type === ty);
+      return `<details class="grp t-${ty}" open><summary>${typeIcon(ty)}<span class="grp-name">${t(label)}</span><span class="count">${list.length}</span></summary>
         <div class="grp-body">${list.map((e) => e.html).join("")}</div></details>`;
     }).join("");
   }
@@ -1299,11 +1325,13 @@ export function mount(element, options = {}) {
 
   // ---------- page ----------
 
+  let NAVIGATED = null; // the last place told to onNavigate
   function render(locId, focusId) {
     setMode("map");
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
     HERE = locId;
+    if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
     if (PLAY.game && !isHub(loc) && !VISITED.has(locId)) { VISITED.add(locId); savePlay(); }
@@ -1319,7 +1347,7 @@ export function mount(element, options = {}) {
     stage.classList.toggle("graph", !planned);
     setRose(locId);
     const grid = gridOf(locId);
-    byId("legend-scale").textContent = grid ? `1 ${shapeOf(loc)?.hex ? "hexagone" : "case"} = ${grid.size} ${grid.unit}` : "";
+    byId("legend-scale").textContent = grid ? t(shapeOf(loc)?.hex ? "1 hex = {0} {1}" : "1 square = {0} {1}", grid.size, grid.unit) : "";
 
     // the room itself
     const all = kids(locId);
@@ -1330,11 +1358,11 @@ export function mount(element, options = {}) {
     const tags = (loc.tags || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("");
     const conds = (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}</h2>
-      ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">visited</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
+      ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
       ${scenesHere(locId)}
       ${md(loc.description)}
       ${loc.notes ? `<div class="notes">${md(loc.notes)}</div>` : ""}`;
-    const backlinks = clueIn.length ? `<h3>Clues pointing here</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
+    const backlinks = clueIn.length ? `<h3>${t("Clues pointing here")}</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
       `<li>${goTarget(c.id)} <span class="kv">(${esc(nameOf(get(c.parent)))})</span>${t !== locId ? ` → ${esc(nameOf(get(t)))}` : ""}</li>`).join("")}</ul>` : "";
 
     // every place: on the left its text and what the plan does not place, in the middle its plan
@@ -1357,21 +1385,21 @@ export function mount(element, options = {}) {
         // a hub: clicking it walks in through its entrance, not into an in-between space
         const ways = entrancesFrom(c.id, locId);
         const label = `${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}`;
-        const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? " (hidden)" : ""}`;
+        const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? t(" (hidden)") : ""}`;
         if (ways.length === 1) return `<button class="child" data-go="${esc(ways[0].from)}">${label}<span class="where">${way(ways[0])}</span></button>`;
         return `<div class="child hub-child">${ways.length ? label : `<button class="link" data-go="${esc(c.id)}">${label}</button>`}
           ${ways.map((x) => `<button class="link entry" data-go="${esc(x.from)}">${way(x)}</button>`).join("")}
-          ${ways.length ? `<button class="link overview" data-go="${esc(c.id)}">overview</button>` : ""}</div>`;
+          ${ways.length ? `<button class="link overview" data-go="${esc(c.id)}">${t("overview")}</button>` : ""}</div>`;
       };
-      rest = `${inside.length ? `<h3>${hub ? "Places" : "Inside"}</h3><div class="children">${inside.map(child).join("")}</div>` : ""}
-        ${derived.length ? `<h3>${hub ? "Ways in and out" : "Ways out"}</h3><ul class="derived">${derived.map((x) => renderDerived(x, locId)).join("")}</ul>` : ""}`;
+      rest = `${inside.length ? `<h3>${t(hub ? "Places" : "Inside")}</h3><div class="children">${inside.map(child).join("")}</div>` : ""}
+        ${derived.length ? `<h3>${t(hub ? "Ways in and out" : "Ways out")}</h3><ul class="derived">${derived.map((x) => renderDerived(x, locId)).join("")}</ul>` : ""}`;
     }
     const side = byId("side");
-    side.innerHTML = `${hub ? `<div class="hub-banner">Overview — you are never here as such: you enter through a passage.</div>` : ""}${head}${rest}${offPlan.length ? `<h3>Not on the plan</h3>${groups(offPlan)}` : ""}${backlinks}`;
+    side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;
     side.querySelectorAll("ol.seq").forEach(markNext);
     byId("detail").innerHTML = onPlan.length
-      ? `<h3>${planned ? "On the plan" : "Here"}</h3><p class="detail-hint">${planned ? "Click a marker to open its card." : "Click a line to open its card."}</p>${groups(onPlan)}`
-      : `<p class="detail-hint">${planned ? "Nothing is placed on this plan." : "Nothing here."}</p>`;
+      ? `<h3>${t(planned ? "On the plan" : "Here")}</h3><p class="detail-hint">${t(planned ? "Click a marker to open its card." : "Click a line to open its card.")}</p>${groups(onPlan)}`
+      : `<p class="detail-hint">${t(planned ? "Nothing is placed on this plan." : "Nothing here.")}</p>`;
     HL = null;
     const placed = !planned && placedInside(loc);
     if (planned) renderScene(loc); else if (placed) renderInside(loc, placed); else renderGraph(loc);
@@ -1571,7 +1599,7 @@ export function mount(element, options = {}) {
       const [sx, sy] = stubAt.get(st);
       const ex = sx * UX, ey = sy * UY;
       const tr = transition(st.node, st.to);
-      const sub = tr.left ? `leaves ${nameOf(tr.left)}` : tr.entered.length ? `enters ${nameOf(tr.entered[0])}` : "";
+      const sub = tr.left ? t("leaves {0}", nameOf(tr.left)) : tr.entered.length ? t("enters {0}", nameOf(tr.entered[0])) : "";
       const lines2 = twoLines(nameOf(get(st.to)), 24);
       const h = 16 + 16 * lines2.length + (sub ? 15 : 0);
       const top = ey - h / 2;
@@ -1591,7 +1619,7 @@ export function mount(element, options = {}) {
       return `<g class="${cls}" data-go="${esc(n.id)}"${n.id === HERE ? "" : ` data-nb="${esc(n.id)}"`}><g data-upright data-cx="${x}" data-cy="${y}">
         <rect x="${x - NW / 2}" y="${y - NH / 2}" width="${NW}" height="${NH}" rx="8"/>
         <text x="${x}" y="${y + 5}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${esc(short(nameOf(n), 20))}</text>
-        ${hasPlaces(n.id) && n.id !== level.id ? `<g class="down"><title>Has places inside</title><circle cx="${x + NW / 2}" cy="${y - NH / 2}" r="11"/><text x="${x + NW / 2}" y="${y - NH / 2 + 5}" text-anchor="middle">+</text></g>` : ""}</g></g>`;
+        ${hasPlaces(n.id) && n.id !== level.id ? `<g class="down"><title>${t("Has places inside")}</title><circle cx="${x + NW / 2}" cy="${y - NH / 2}" r="11"/><text x="${x + NW / 2}" y="${y - NH / 2 + 5}" text-anchor="middle">+</text></g>` : ""}</g></g>`;
     });
     const pts = [...pos.values(), ...stubAt.values()].map(([x, y]) => [x * UX, y * UY]);
     if (!pts.length) return null;
@@ -1602,6 +1630,7 @@ export function mount(element, options = {}) {
       focusAt: focus && pos.has(focus) ? at(focus) : [(x0 + x1) / 2, (y0 + y1) / 2],
       angle: -90 * viewQ(level.id),
       body: `${lines.join("")}${stubs.join("")}${nodes.join("")}`,
+      pins: graph.nodes.map((n) => { const [x, y] = at(n.id); return pinMarks(n, [x, y - NH / 2], n.id === level.id); }).join(""),
     };
   }
 
@@ -1725,7 +1754,7 @@ export function mount(element, options = {}) {
   function scenarioSvg(questId) {
     const sc = W.sc;
     const g = scenarioGraph(questId);
-    if (!g.shown.length) return `<p class="sc-empty">${sc.nodes.length ? "No scenes in this quest." : "This world has no scenario yet: no quest, no scene (SPEC §12)."}</p>`;
+    if (!g.shown.length) return `<p class="sc-empty">${t(sc.nodes.length ? "No scenes in this quest." : "This world has no scenario yet: no quest, no scene (SPEC §12).")}</p>`;
     const L = scenarioLayout(g, questId);
     const { NW, NH } = L;
     const seen = scSeen();
@@ -1742,7 +1771,7 @@ export function mount(element, options = {}) {
       const found = e.clues.some(clueFound);
       const cls = ["sc-edge", seen ? (found ? "found" : "unfound") : "", SC.edge === e.key ? "selected" : "", L.back.has(e.key) ? "loop" : ""].filter(Boolean).join(" ");
       const [mx, my] = mid(...pts);
-      const tip = `${e.clues.length} clue${e.clues.length > 1 ? "s" : ""}: ${nameOf(get(e.from))} → ${nameOf(get(e.to))}`;
+      const tip = `${t(e.clues.length > 1 ? "{0} clues" : "{0} clue", e.clues.length)}: ${nameOf(get(e.from))} → ${nameOf(get(e.to))}`;
       return `<g class="${cls}" data-edge="${esc(e.key)}"><title>${esc(tip)}</title><path class="hit" d="${d}"/><path class="line" d="${d}" marker-end="url(#sc-arrow)"/>
         ${e.clues.length > 1 ? `<circle cx="${mx}" cy="${my}" r="10"/><text x="${mx}" y="${my + 4}" text-anchor="middle">${e.clues.length}</text>` : ""}</g>`;
     });
@@ -1753,12 +1782,12 @@ export function mount(element, options = {}) {
       const short = sc.short(n);
       const cls = ["sc-node", id === SC.node ? "selected" : "", ghost.has(id) ? "ghost" : "", seen ? (reached(id) ? "reached" : "unreached") : ""].filter(Boolean).join(" ");
       const lines = twoLines(nameOf(n), 26);
-      const kinds = [n.start ? ["start", "▶ start"] : null, n.end ? ["end", "■ end"] : null, n.proactive ? ["proactive", "⚡ proactive"] : null].filter(Boolean);
+      const kinds = [n.start ? ["start", t("▶ start")] : null, n.end ? ["end", t("■ end")] : null, n.proactive ? ["proactive", t("⚡ proactive")] : null].filter(Boolean);
       let px = x - NW / 2 + 8;
       const pills = kinds.map(([c, t]) => { const w = 12 + t.length * 6.4; const s = `<g class="pill ${c}"><rect x="${px}" y="${y - NH / 2 - 9}" width="${w}" height="18" rx="9"/><text x="${px + w / 2}" y="${y - NH / 2 + 4}" text-anchor="middle">${t}</text></g>`; px += w + 4; return s; }).join("");
-      const countText = short ? `⚠ ${k}/${sc.RULE}` : sc.exempt(n) && !k ? "" : `${k} clue${k > 1 ? "s" : ""}`;
+      const countText = short ? `⚠ ${k}/${sc.RULE}` : sc.exempt(n) && !k ? "" : t(k > 1 ? "{0} clues" : "{0} clue", k);
       const cw = 14 + countText.length * 6.6;
-      const count = countText ? `<g class="pill count${short ? " short" : ""}"><title>${short ? `Only ${k} clue${k > 1 ? "s" : ""} lead${k > 1 ? "" : "s"} here: the Three Clue Rule asks for ${sc.RULE}.` : `${k} clue${k > 1 ? "s" : ""} lead${k > 1 ? "" : "s"} here`}</title><rect x="${x + NW / 2 - cw - 6}" y="${y + NH / 2 - 9}" width="${cw}" height="18" rx="9"/><text x="${x + NW / 2 - 6 - cw / 2}" y="${y + NH / 2 + 4}" text-anchor="middle">${countText}</text></g>` : "";
+      const count = countText ? `<g class="pill count${short ? " short" : ""}"><title>${short ? t(k > 1 ? "Only {0} clues lead here: the Three Clue Rule asks for {1}." : "Only {0} clue leads here: the Three Clue Rule asks for {1}.", k, sc.RULE) : t(k > 1 ? "{0} clues lead here" : "{0} clue leads here", k)}</title><rect x="${x + NW / 2 - cw - 6}" y="${y + NH / 2 - 9}" width="${cw}" height="18" rx="9"/><text x="${x + NW / 2 - 6 - cw / 2}" y="${y + NH / 2 + 4}" text-anchor="middle">${countText}</text></g>` : "";
       const sub = ghost.has(id) && lines.length === 1 ? `<text class="sub" x="${x}" y="${y + 18}" text-anchor="middle">${esc(short2(nameOf(get(n.parent)), 30))}</text>` : "";
       const ty = y + 5 - (lines.length - 1) * 8 - (sub ? 6 : 0);
       return `<g class="${cls}" data-scene="${esc(id)}" tabindex="0" role="button" aria-label="${esc(nameOf(n))}"><title>${esc(nameOf(n))}${ghost.has(id) ? ` — ${esc(nameOf(get(n.parent)))}` : ""}</title>
@@ -1779,28 +1808,28 @@ export function mount(element, options = {}) {
       const ns = nodesIn(q.id), warn = ns.filter(sc.short).length;
       const subs = sc.subQuests.get(q.id) || [];
       return `<li><button class="sc-q${SC.quest === q.id ? " on" : ""}" data-quest="${esc(q.id)}"><span class="sc-q-name">${esc(nameOf(q))}</span>
-        ${warn ? `<span class="st warn" title="${warn} scene${warn > 1 ? "s" : ""} with fewer than ${sc.RULE} clues">⚠ ${warn}</span>` : ""}<span class="count">${ns.length}</span></button>
+        ${warn ? `<span class="st warn" title="${t(warn > 1 ? "{0} scenes with fewer than {1} clues" : "{0} scene with fewer than {1} clues", warn, sc.RULE)}">⚠ ${warn}</span>` : ""}<span class="count">${ns.length}</span></button>
         ${subs.length ? `<ul>${subs.map(li).join("")}</ul>` : ""}</li>`;
     };
     const warnAll = sc.nodes.filter(sc.short).length;
     const orphans = sc.clues.filter((c) => c.leads_to?.length && !sc.clueNode.get(c.id)?.node);
     const seen = scSeen();
-    return `<h2>Scenario</h2>
-      <button class="sc-q${SC.quest ? "" : " on"}" data-quest=""><span class="sc-q-name">All quests</span>${warnAll ? `<span class="st warn">⚠ ${warnAll}</span>` : ""}<span class="count">${sc.nodes.length}</span></button>
+    return `<h2>${t("Scenario")}</h2>
+      <button class="sc-q${SC.quest ? "" : " on"}" data-quest=""><span class="sc-q-name">${t("All quests")}</span>${warnAll ? `<span class="st warn">⚠ ${warnAll}</span>` : ""}<span class="count">${sc.nodes.length}</span></button>
       <ul class="sc-tree">${sc.topQuests.map(li).join("")}</ul>
-      ${orphans.length ? `<h3>Clues without a scene</h3><p class="detail-hint">They lead to a scene, but it is not known in which scene they are found: give them a <code>node</code>.</p>
+      ${orphans.length ? `<h3>${t("Clues without a scene")}</h3><p class="detail-hint">${t("They lead to a scene, but it is not known in which scene they are found: give them a <code>node</code>.")}</p>
         <ul class="backlinks">${orphans.map((c) => `<li>${goTarget(c.id)} → ${(c.leads_to || []).map((t) => nodeLink(t)).join(", ")}</li>`).join("")}</ul>` : ""}
-      <h3>Legend</h3>
+      <h3>${t("Legend")}</h3>
       <ul class="sc-key">
-        <li><span class="pill-demo start">▶ start</span><span class="pill-demo end">■ end</span> of the quest</li>
-        <li><span class="pill-demo proactive">⚡ proactive</span> comes to the players, no clue needed</li>
-        <li><span class="pill-demo">3 clues</span> lead to the scene</li>
-        <li><span class="pill-demo short">⚠ 1/3</span> fewer than three clues</li>
-        <li><span class="edge-demo"></span> clue(s) from one scene to another</li>
-        <li><span class="node-demo ghost"></span> scene of another quest</li>
-        ${seen ? `<li><span class="node-demo reached">✓</span> scene reached</li><li><span class="edge-demo unfound"></span> clue not found yet</li>` : ""}
+        <li><span class="pill-demo start">${t("▶ start")}</span><span class="pill-demo end">${t("■ end")}</span> ${t("of the quest")}</li>
+        <li><span class="pill-demo proactive">${t("⚡ proactive")}</span> ${t("comes to the players, no clue needed")}</li>
+        <li><span class="pill-demo">${t("{0} clues", 3)}</span> ${t("lead to the scene")}</li>
+        <li><span class="pill-demo short">⚠ 1/3</span> ${t("fewer than three clues")}</li>
+        <li><span class="edge-demo"></span> ${t("clue(s) from one scene to another")}</li>
+        <li><span class="node-demo ghost"></span> ${t("scene of another quest")}</li>
+        ${seen ? `<li><span class="node-demo reached">✓</span> ${t("scene reached")}</li><li><span class="edge-demo unfound"></span> ${t("clue not found yet")}</li>` : ""}
       </ul>
-      ${PLAY.game ? "" : `<p class="map-hint">Turn on game mode to track scenes reached and clues found.</p>`}`;
+      ${PLAY.game || OPT.gameToggle === false ? "" : `<p class="map-hint">${t("Turn on game mode to track scenes reached and clues found.")}</p>`}`;
   }
 
   // a clue in a list: what it is, where it is found or where it leads; opens to its card
@@ -1808,7 +1837,7 @@ export function mount(element, options = {}) {
     const loc = locationOf(c.id);
     const found = scSeen() && clueFound(c);
     return `<details class="acc t-clue${found ? " found" : ""}"><summary>${typeIcon("clue")}<span class="acc-name">${found ? "✓ " : ""}${esc(nameOf(c))}</span><span class="acc-lead">${lead}</span></summary>
-      ${renderObject(c)}${loc ? `<div class="acc-where">where: ${goTarget(c.id)}${loc !== c.parent ? ` <span class="kv">(${esc(nameOf(get(loc)))})</span>` : ""}</div>` : ""}</details>`;
+      ${renderObject(c)}${loc ? `<div class="acc-where">${t("where:")} ${goTarget(c.id)}${loc !== c.parent ? ` <span class="kv">(${esc(nameOf(get(loc)))})</span>` : ""}</div>` : ""}</details>`;
   }
 
   function nodeCard(n) {
@@ -1816,39 +1845,39 @@ export function mount(element, options = {}) {
     const into = sc.incoming(n.id), here = sc.cluesIn.get(n.id) || [];
     const short = sc.short(n);
     const fromOf = (c) => sc.clueNode.get(c.id)?.node;
-    const chips = [n.start ? `<span class="chip k-start">▶ quest start</span>` : "", n.end ? `<span class="chip k-end">■ quest end</span>` : "",
-      n.proactive ? `<span class="chip k-proactive">⚡ proactive</span>` : "", visibilityChips(n)].join("");
+    const chips = [n.start ? `<span class="chip k-start">${t("▶ quest start")}</span>` : "", n.end ? `<span class="chip k-end">${t("■ quest end")}</span>` : "",
+      n.proactive ? `<span class="chip k-proactive">${t("⚡ proactive")}</span>` : "", visibilityChips(n)].join("");
     const extra = kids(n.id).filter((o) => o.type !== "clue");
     return `<div class="sc-card">
-      <div class="sc-crumb">Scene · ${questLink(n.parent)}</div>
+      <div class="sc-crumb">${t("Scene")} · ${questLink(n.parent)}</div>
       <h2>${esc(nameOf(n))}</h2>
-      <div class="chips">${chips}${flagBoxes([{ key: `${n.id}:reached`, label: "reached" }])}</div>
+      <div class="chips">${chips}${flagBoxes([{ key: `${n.id}:reached`, label: t("reached") }])}</div>
       ${md(n.description)}
       ${n.notes ? `<div class="notes">${md(n.notes)}</div>` : ""}
-      ${n.locations?.length ? `<h3>Locations</h3><div class="children">${n.locations.map((l) => get(l) ? `<button class="child" data-go="${esc(l)}">${esc(nameOf(get(l)))}<span class="where">${esc(ancestors(l).slice(1).map(nameOf).join(" › "))}</span></button>` : "").join("")}</div>` : ""}
-      <h3>Clues leading here <span class="count${short ? " short" : ""}">${into.length}</span></h3>
-      ${short ? `<p class="sc-warn">⚠ The Three Clue Rule asks for ${sc.RULE}: players will miss some clues, misread others and ignore the rest.</p>` : ""}
-      ${!into.length && sc.exempt(n) ? `<p class="detail-hint">${n.start ? "Quest start" : "Proactive scene"}: it needs no clue.</p>` : ""}
-      ${into.map((c) => clueRow(c, fromOf(c) ? `from ${esc(nameOf(get(fromOf(c))))}` : "")).join("")}
-      ${here.length ? `<h3>Clues found here</h3>${here.map((c) => clueRow(c, c.leads_to?.length ? `→ ${c.leads_to.map((t) => esc(nameOf(get(t)))).join(", ")}` : "")).join("")}` : ""}
-      ${extra.length ? `<h3>Also in the scene</h3><div class="objects">${sortObjects(extra).map(renderObject).join("")}</div>` : ""}
+      ${n.locations?.length ? `<h3>${t("Locations")}</h3><div class="children">${n.locations.map((l) => get(l) ? `<button class="child" data-go="${esc(l)}">${esc(nameOf(get(l)))}<span class="where">${esc(ancestors(l).slice(1).map(nameOf).join(" › "))}</span></button>` : "").join("")}</div>` : ""}
+      <h3>${t("Clues leading here")} <span class="count${short ? " short" : ""}">${into.length}</span></h3>
+      ${short ? `<p class="sc-warn">⚠ ${t("The Three Clue Rule asks for {0}: players will miss some clues, misread others and ignore the rest.", sc.RULE)}</p>` : ""}
+      ${!into.length && sc.exempt(n) ? `<p class="detail-hint">${t(n.start ? "Quest start: it needs no clue." : "Proactive scene: it needs no clue.")}</p>` : ""}
+      ${into.map((c) => clueRow(c, fromOf(c) ? t("from {0}", esc(nameOf(get(fromOf(c))))) : "")).join("")}
+      ${here.length ? `<h3>${t("Clues found here")}</h3>${here.map((c) => clueRow(c, c.leads_to?.length ? `→ ${c.leads_to.map((t) => esc(nameOf(get(t)))).join(", ")}` : "")).join("")}` : ""}
+      ${extra.length ? `<h3>${t("Also in the scene")}</h3><div class="objects">${sortObjects(extra).map(renderObject).join("")}</div>` : ""}
     </div>`;
   }
 
   function questCard(q) {
     const sc = W.sc;
-    const t = new Set(q ? sc.questTree(q.id) : sc.quests.map((x) => x.id));
-    const ns = sc.nodes.filter((n) => t.has(n.parent));
+    const tree = new Set(q ? sc.questTree(q.id) : sc.quests.map((x) => x.id));
+    const ns = sc.nodes.filter((n) => tree.has(n.parent));
     const list = (arr) => `<ul class="backlinks">${arr.map((n) => `<li>${nodeLink(n.id)}${q && n.parent !== q.id ? ` <span class="kv">(${esc(nameOf(get(n.parent)))})</span>` : ""}</li>`).join("")}</ul>`;
     const starts = ns.filter((n) => n.start), ends = ns.filter((n) => n.end), shorts = ns.filter(sc.short);
     return `<div class="sc-card">
-      ${q ? `<div class="sc-crumb">Quest${q.parent ? ` · in ${questLink(q.parent)}` : ""}</div><h2>${esc(nameOf(q))}</h2>${md(q.description)}${q.notes ? `<div class="notes">${md(q.notes)}</div>` : ""}`
-        : `<h2>All quests</h2><p class="detail-hint">${sc.quests.length} quest${sc.quests.length > 1 ? "s" : ""}, ${ns.length} scene${ns.length > 1 ? "s" : ""}, ${sc.clues.filter((c) => c.leads_to?.length).length} clues that lead to a scene.</p>`}
-      ${q && sc.subQuests.get(q.id)?.length ? `<h3>Sub-quests</h3><ul class="backlinks">${sc.subQuests.get(q.id).map((s) => `<li>${questLink(s.id)}</li>`).join("")}</ul>` : ""}
-      ${starts.length ? `<h3>Starts</h3>${list(starts)}` : ""}
-      ${ends.length ? `<h3>Ends</h3>${list(ends)}` : ""}
-      ${shorts.length ? `<h3>Fewer than three clues</h3>${list(shorts)}` : ""}
-      <p class="detail-hint">Click a scene to open its card, an arrow to see its clues.</p>
+      ${q ? `<div class="sc-crumb">${t("Quest")}${q.parent ? ` · ${t("within")} ${questLink(q.parent)}` : ""}</div><h2>${esc(nameOf(q))}</h2>${md(q.description)}${q.notes ? `<div class="notes">${md(q.notes)}</div>` : ""}`
+        : `<h2>${t("All quests")}</h2><p class="detail-hint">${t(sc.quests.length > 1 ? "{0} quests" : "{0} quest", sc.quests.length)}, ${t(ns.length > 1 ? "{0} scenes" : "{0} scene", ns.length)}, ${t("{0} clues that lead to a scene.", sc.clues.filter((c) => c.leads_to?.length).length)}</p>`}
+      ${q && sc.subQuests.get(q.id)?.length ? `<h3>${t("Sub-quests")}</h3><ul class="backlinks">${sc.subQuests.get(q.id).map((s) => `<li>${questLink(s.id)}</li>`).join("")}</ul>` : ""}
+      ${starts.length ? `<h3>${t("Starts")}</h3>${list(starts)}` : ""}
+      ${ends.length ? `<h3>${t("Ends")}</h3>${list(ends)}` : ""}
+      ${shorts.length ? `<h3>${t("Fewer than three clues")}</h3>${list(shorts)}` : ""}
+      <p class="detail-hint">${t("Click a scene to open its card, an arrow to see its clues.")}</p>
     </div>`;
   }
 
@@ -1857,7 +1886,7 @@ export function mount(element, options = {}) {
     const e = scenarioGraph(SC.quest).edges.find((x) => x.key === key);
     if (!e) return "";
     return `<div class="sc-card">
-      <div class="sc-crumb">Clue${e.clues.length > 1 ? "s" : ""}</div>
+      <div class="sc-crumb">${t(e.clues.length > 1 ? "Clues" : "Clue")}</div>
       <h2>${nodeLink(from)} → ${nodeLink(to)}</h2>
       ${e.clues.map((c) => clueRow(c, "")).join("")}
     </div>`;
@@ -1875,7 +1904,7 @@ export function mount(element, options = {}) {
     if (questId && get(questId)?.type !== "quest") questId = "";
     SC.quest = questId || "";
     if (!keep) { SC.node = nodeId && get(nodeId)?.type === "node" ? nodeId : null; SC.edge = null; }
-    setTitle(`${SC.node ? nameOf(get(SC.node)) : SC.quest ? nameOf(get(SC.quest)) : "Scenario"} — OpenWorld Viewer`);
+    setTitle(`${SC.node ? nameOf(get(SC.node)) : SC.quest ? nameOf(get(SC.quest)) : t("Scenario")} — OpenWorld Viewer`);
     const graph = byId("sc-graph");
     const sl = graph.scrollLeft, st = graph.scrollTop, qs = byId("sc-quests").scrollTop;
     byId("sc-quests").innerHTML = questPane();
@@ -1911,7 +1940,7 @@ export function mount(element, options = {}) {
   function scenesHere(locId) {
     const ns = W.sc.nodesAt.get(locId) || [];
     if (!ns.length) return "";
-    return `<div class="scenes-here"><span class="kv">Scene${ns.length > 1 ? "s" : ""}:</span> ${ns.map((n) =>
+    return `<div class="scenes-here"><span class="kv">${t(ns.length > 1 ? "Scenes:" : "Scene:")}</span> ${ns.map((n) =>
       `<button class="scene-chip${scSeen() && reached(n.id) ? " reached" : ""}" data-scene="${esc(n.id)}" title="${esc(nameOf(get(n.parent)))}">${scSeen() && reached(n.id) ? "✓ " : ""}${esc(nameOf(n))}</button>`).join("")}</div>`;
   }
 
@@ -1920,7 +1949,7 @@ export function mount(element, options = {}) {
 
   function loadWorld(world) {
     const w = indexWorld(world);
-    if (!w.root) throw new Error("No root location (a location without a parent).");
+    if (!w.root) throw new Error(t("No root location (a location without a parent)."));
     W = w;
     loadPlay();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
@@ -1948,7 +1977,7 @@ export function mount(element, options = {}) {
     if (rs) {
       const all = rs.dataset.reset === "all";
       rs.closest("details").open = false;
-      if (!confirm(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?")) return;
+      if (!confirm(t(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?"))) return;
       VISITED.clear();
       if (all) PLAY.flags = {};
       savePlay();
@@ -1971,8 +2000,8 @@ export function mount(element, options = {}) {
     if (it) { const el = it.closest(".item"); return setItem(el, !el.classList.contains("open")); }
     const tb = ev.target.closest("[data-turn]");
     if (tb) return turn(Number(tb.dataset.turn));
-    const t = ev.target.closest("[data-go]");
-    if (t) { ev.preventDefault(); go(t.dataset.go, t.dataset.focus); }
+    const gt = ev.target.closest("[data-go]");
+    if (gt) { ev.preventDefault(); go(gt.dataset.go, gt.dataset.focus); }
   });
   on(window, "hashchange", route);
   on(ROOT, "click", (ev) => { if (NO_CLICK) { NO_CLICK = false; ev.stopPropagation(); ev.preventDefault(); } }, { capture: true });
@@ -2070,6 +2099,11 @@ export function mount(element, options = {}) {
       byId("game").checked = !!PLAY.game;
       redrawPlans();
       route();
+    },
+    /** replaces the pins: [{ location, label, title }] */
+    setPins(pins) {
+      OPT.pins = Array.isArray(pins) ? pins : [];
+      redrawPlans();
     },
     /** shows a location, and optionally one thing in it */
     go: (locId, focusId) => go(locId, focusId),

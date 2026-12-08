@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+- **Languages.** `locale: "fr"` shows the viewer's own words in French; an object of translations gives any other language. The world's texts stay as written.
+- **Pins.** `pins` (and `setPins`) let the page mark places on the plans and the graph, such as where the party is. A pin sits on the place drawn that holds its location, so it shows from the rooms around it too.
+- **`onNavigate(locationId)`** tells the page which location is on screen.
+- **`gameToggle: false`** leaves out the Game mode switch, for pages that decide it themselves.
+
 ## 0.2.0 — 2026-12-08
 
 - **The whole place around the room.** A room's plan now shows every other place under the same parent that has a plan and a position, not only the rooms its passages lead to. A place with its own places inside, such as a manor seen from the village street, shows only its outline and name.

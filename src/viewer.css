@@ -224,14 +224,14 @@
   }
   .md blockquote.read { border-left-color: var(--read); background: var(--read-soft); }
   .md blockquote.read::before {
-    content: "Read aloud"; display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+    content: var(--owv-t-read, "Read aloud"); display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; color: var(--read); margin-bottom: 2px;
   }
   .notes {
     margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--dm-soft); border-left: 4px solid var(--dm);
   }
   .notes::before {
-    content: "DM notes"; display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+    content: var(--owv-t-notes, "DM notes"); display: block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; color: var(--dm);
   }
 
@@ -334,7 +334,7 @@
   ol.seq li.next::marker { color: var(--accent); }
   ol.seq li:has(input:checked) { color: var(--quiet); text-decoration: line-through; }
   .nested.summoned::before {
-    content: "Then appears"; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dm);
+    content: var(--owv-t-then, "Then appears"); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dm);
   }
 
   /* Type colours */
@@ -607,6 +607,18 @@
     .stage.planned .plan-area { position: relative; left: 0; right: 0; height: 60vh; }
     .legend { left: 10px; }
   }
+
+  /* Pins: places the host page marks (the party…), drawn over the plans and the graph */
+  .marks > .pin {
+    transform: translate(-50%, -100%); display: flex; align-items: center; gap: 3px; z-index: 3;
+    padding: 2px 7px 2px 3px; border: 2px solid var(--accent); border-radius: 14px 14px 14px 3px;
+    background: var(--accent); color: var(--panel); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.2; cursor: pointer;
+    box-shadow: 0 2px 6px rgb(0 0 0 / .25); white-space: nowrap;
+  }
+  .marks > .pin .icon { width: 16px; height: 16px; }
+  .marks > .pin:hover, .marks > .pin:focus-visible { background: var(--panel); color: var(--accent); }
+  .pin-demo { display: inline-flex; color: var(--accent); }
+  .pin-demo .icon { width: 16px; height: 16px; }
 }
 
 @keyframes owv-flash { from { background: var(--accent-soft); } to { background: var(--panel); } }

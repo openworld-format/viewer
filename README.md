@@ -56,6 +56,10 @@ The viewer fills the element it is mounted in, so give that element a height. Th
 | `actions` | `[{ label, onSelect }]`: more entries at the end of the Menu, such as "Close the world". |
 | `onOpenFile(file)` | Shows an "Open a file" button and accepts dropped files; your page reads the file and mounts the world. |
 | `setTitle` | `false` leaves `document.title` alone. By default it shows the place or scene on screen. |
+| `locale` | The language of the viewer's own words: `"en"` (default), `"fr"`, or an object `{ "English text": "translation" }`. The world's texts are shown as written. |
+| `pins` | `[{ location, label, title }]`: places the page marks on the plans and the graph, such as where the party is. A pin shows on the place drawn that is, or holds, its location; clicking it goes there. |
+| `onNavigate(locationId)` | Called when another location is shown, so the page can show its own things about it. |
+| `gameToggle` | `false` leaves out the Game mode switch: the page sets `game` in the state itself. |
 
 `mount` returns:
 
@@ -63,6 +67,7 @@ The viewer fills the element it is mounted in, so give that element a height. Th
 |---|---|
 | `getState()` | A copy of the play state. |
 | `setState(state)` | Replaces the play state, for instance when another device changed it. Does not call `onChange`. |
+| `setPins(pins)` | Replaces the pins. |
 | `go(locationId, thingId?)` | Shows a location, and optionally one thing in it. |
 | `destroy()` | Removes the viewer and its listeners. |
 | `world` | The world's own block: title, system, version… |
