@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenWorld Viewer demo</title>
+  <link rel="stylesheet" href="../dist/openworld-viewer.css">
+  <style>
+    html, body { margin: 0; height: 100%; }
+    #viewer { height: 100vh; height: 100dvh; }
+  </style>
+</head>
+<body>
+  <div id="viewer"></div>
+  <script src="../dist/openworld-viewer.js"></script>
+  <script>
+    // The host page fetches the world and hands it to the viewer. Here the play state stays in
+    // localStorage (the default); a host that keeps it itself passes `state` and `onChange`.
+    function show(world) {
+      OpenWorldViewer.mount("#viewer", {
+        world,
+        start: "bf-green",
+        onOpenFile: async (file) => {
+          try { history.replaceState(null, "", location.pathname); show(JSON.parse(await file.text())); }
+          catch (err) { alert(err.message); }
+        },
+      });
+    }
+    fetch("brackenford.owf").then((r) => r.json()).then(show);
+  </script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+# OpenWorld Viewer
+
+Embeddable viewer for [OpenWorld Format](https://openworld.observer) (`.owf`) tabletop RPG worlds: floor plans, hexcrawls, passages, NPCs, mobs and quests, with play state kept by the host page.
+
+It is the viewer of [openworld.observer](https://openworld.observer), where you can [try it on the example world](https://openworld.observer/example).
+
+- **One location at a time**: its description, what is in it, its exits around it by compass direction, and its floor plan (square or hex grids, terrain, roads, doors open or closed, secret passages).
+- **A map of each level**, assembled from the rooms' plans, or drawn as a graph from the passages.
+- **The scenario**: quests, their scenes and the clues that lead from one to the next.
+- **Play state**: places visited, secrets found, doors opened, creatures defeated, loot taken. The viewer does not decide where this is kept: the page that embeds it does.
+
+## Include it
+
+Like any script: one JavaScript file and one stylesheet.
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openworld-viewer@0.1/dist/openworld-viewer.min.css">
+<script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.1/dist/openworld-viewer.min.js"></script>
+```
+
+The same files are attached to each [GitHub release](https://github.com/gavrilo-bozovic/openworld-viewer/releases), to copy onto your own server. With a bundler:
+
+```sh
+npm install openworld-viewer
+```
+
+```js
+import { mount } from "openworld-viewer";
+import "openworld-viewer/css";
+```
+
+## Use it
+
+```html
+<div id="viewer" style="height: 100vh"></div>
+<script>
+  fetch("my-world.owf")
+    .then((r) => r.json())
+    .then((world) => OpenWorldViewer.mount("#viewer", { world }));
+</script>
+```
+
+The viewer fills the element it is mounted in, so give that element a height. The place shown is in the page's address (`#room-id`), so the browser's back button and links to a place work.
+
+### Options
+
+| Option | |
+|---|---|
+| `world` | The world: an `.owf` exchange object, or its JSON text. Required. |
+| `state` | The play state to start from (below). |
+| `onChange(state)` | Called with a copy of the play state after every change. When given, the page keeps the state and the viewer stores nothing. |
+| `storageKey` | Without `onChange`, the state is kept in `localStorage` under this key (default `openworld-viewer:play:<world title>`). `false` keeps nothing. |
+| `start` | The location to open when the address names none. |
+| `home` | `{ href, label, title }`: a link before the world's title, back to your site. |
+| `actions` | `[{ label, onSelect }]`: more entries at the end of the Menu, such as "Close the world". |
+| `onOpenFile(file)` | Shows an "Open a file" button and accepts dropped files; your page reads the file and mounts the world. |
+| `setTitle` | `false` leaves `document.title` alone. By default it shows the place or scene on screen. |
+
+`mount` returns:
+
+| | |
+|---|---|
+| `getState()` | A copy of the play state. |
+| `setState(state)` | Replaces the play state, for instance when another device changed it. Does not call `onChange`. |
+| `go(locationId, thingId?)` | Shows a location, and optionally one thing in it. |
+| `destroy()` | Removes the viewer and its listeners. |
+| `world` | The world's own block: title, system, version… |
+
+One viewer per page: mounting again replaces the previous one.
+
+### Play state
+
+```js
+{
+  visited: ["inn-common-room", "inn-cellar"],   // places visited, in game mode
+  flags: {                                        // SPEC.md, Appendix A
+    "cellar-trapdoor:a:found": true,              // a hidden side of a passage, found
+    "cellar-trapdoor:open": true,                 // a door, opened or closed by the DM
+    "goblin-band:done": true,                     // creatures defeated, loot taken, trap triggered…
+    "scene-ambush:reached": true                  // a scene reached
+  },
+  game: true,                                     // game mode: places shown are marked visited
+  rot: 0                                          // the DM's turn of the view, in quarter turns
+}
+```
+
+The keys are the world's ids, which never change, so the state stays valid when the world file is edited.
+
+```js
+const viewer = OpenWorldViewer.mount("#viewer", {
+  world,
+  state: await api.loadSession(sessionId),
+  onChange: (state) => api.saveSession(sessionId, state),
+});
+```
+
+### Look
+
+Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts on its element, so it does not reach the rest of your page. The colours are custom properties on `.owv`, in light and dark versions (`prefers-color-scheme`); override any of them:
+
+```css
+.owv { --accent: #1d4ed8; --accent-soft: #dbeafe; }
+```
+
+## Also exported
+
+`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8) and `OpenWorldViewer.DMScenario` (quests, scenes and clues, SPEC.md §12), for tools and linters that should read worlds exactly as the viewer does. They are also available alone: `import "openworld-viewer/shape"` defines `globalThis.DMShape`. `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
+
+## Develop
+
+```sh
+npm install        # also builds dist/
+npm run demo       # builds, then serves the demo at http://localhost:8643/demo/
+```
+
+The source is in `src/`; `npm run build` writes `dist/`. The demo opens Brackenford, the format's example world (CC BY 4.0, see `demo/README.md`).
+
+## Licence
+
+[MIT](LICENSE)
