@@ -610,7 +610,8 @@
 
   /* Pins: places the host page marks (the party…), drawn over the plans and the graph */
   .marks > .pin {
-    transform: translate(-50%, -100%); display: flex; align-items: center; gap: 3px; z-index: 3;
+    /* above the place's name, which sits on the same point */
+    transform: translate(-50%, calc(-100% - 9px)); display: flex; align-items: center; gap: 3px; z-index: 3;
     padding: 2px 7px 2px 3px; border: 2px solid var(--accent); border-radius: 14px 14px 14px 3px;
     background: var(--accent); color: var(--panel); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.2; cursor: pointer;
     box-shadow: 0 2px 6px rgb(0 0 0 / .25); white-space: nowrap;
