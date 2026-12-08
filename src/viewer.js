@@ -134,6 +134,10 @@ function template(opts) {
       <input id="game" type="checkbox"> ${t("Game mode")}
     </label>`}
     ${opts.onOpenFile ? `<label class="btn">${t("Open a file")}<input data-file type="file" accept=".owf,.json,application/json" hidden></label>` : ""}
+    <details class="menu tree-menu">
+      <summary class="btn" title="${t("Every place, and the places inside it")}">${t("Places")}</summary>
+      <div class="menu-list tree-list"><nav id="tree" aria-label="${t("Places")}"></nav></div>
+    </details>
     <details class="menu">
       <summary class="btn">${t("Menu")}</summary>
       <div class="menu-list">
@@ -222,6 +226,11 @@ function template(opts) {
   <dialog id="handout" class="handout-dialog" aria-label="${t("Document for the players")}">
     <div class="handout-body"></div>
     <form method="dialog"><button class="btn" data-handout-close>${t("Close")}</button></form>
+  </dialog>
+
+  <dialog id="pass-warn" class="handout-dialog pass-dialog" aria-label="${t("Before going through")}">
+    <div class="pass-body"></div>
+    <form method="dialog"><button class="btn" data-pass="cancel">${t("Cancel")}</button> <button class="btn primary" data-pass="go">${t("Open and go through")}</button></form>
   </dialog>
 
   <!-- the hatching of difficult terrain, shared by every plan in the viewer -->
@@ -782,7 +791,7 @@ export function mount(element, options = {}) {
       <div class="exit-head">
         <span class="arrow" title="${esc(dir ? dir.label : t("no direction"))}">${exitMark(side.direction, cell, p.nature)}</span>
         <div>
-          ${goLink(other, destLabel(other, x.from))}
+          <button class="link" data-go="${esc(other)}" data-via="${esc(`${p.id}:${x.here}`)}">${esc(destLabel(other, x.from))}</button>
           ${side.label ? `<div class="meta">${esc(side.label)}</div>` : ""}
           ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
           ${p.key?.length ? `<div class="meta">${t("key:")} ${p.key.map(goTarget).join(", ")}</div>` : ""}
@@ -829,7 +838,7 @@ export function mount(element, options = {}) {
     const label = `${dir ? dir.label : t("no direction")}: ${destLabel(x.other, x.from)}`;
     const tip = hidden ? `${t("Passage hidden on this side")}${side.discovery ? ` (${typeof side.discovery === "string" ? side.discovery : t("{0} DC {1}", side.discovery.skill, side.discovery.dc)})` : ""}` : "";
     return `<div class="xi pos-${CARD_POS[cell]}${hidden ? " is-hidden" : ""}${found ? " is-found" : ""}${canGo ? "" : " blocked"}${anchor ? " on-plan" : ""}" data-key="${esc(`${p.id}:${x.here}`)}" data-passage="${esc(p.id)}"${hidden ? ` data-side="${esc(sideKey(p, x.here))}"` : ""} ${anchor || ""}>
-      <button class="xi-btn" data-go="${esc(x.other)}" aria-label="${esc(label)}"${anchor ? ` title="${esc(`→ ${destLabel(x.other, x.from)}`)}"` : ""}>${exitMark(side.direction, cell, p.nature)}
+      <button class="xi-btn" data-go="${esc(x.other)}" data-via="${esc(`${p.id}:${x.here}`)}" aria-label="${esc(label)}"${anchor ? ` title="${esc(`→ ${destLabel(x.other, x.from)}`)}"` : ""}>${exitMark(side.direction, cell, p.nature)}
         <span class="badges">${contentBadges(p)}</span>
         ${closed ? `<span class="badge lock" title="${esc(lockTip)}">${icon("lock")}</span>` : ""}
         ${hidden ? `<span class="badge eye" title="${esc(tip)}">?</span>` : ""}
@@ -1030,7 +1039,7 @@ export function mount(element, options = {}) {
         ${around.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
       </g></svg>
-      <div class="marks">${around.map(({ r, g }) => farMarks(r, g) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
+      <div class="marks">${around.map(({ r, g }) => farMarks(r, g, loc.parent) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
       <div class="plan-tip" hidden></div>`;
     setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
   }
@@ -1051,7 +1060,7 @@ export function mount(element, options = {}) {
       <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
         ${parts.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
       </g></svg>
-      <div class="marks">${parts.map(({ r, g }) => farMarks(r, g) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
+      <div class="marks">${parts.map(({ r, g }) => farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens on the whole of it: the closest view is the farthest
     setScene({ kind: "inside", loc: loc.id, box: full, full, angle: -90 * (PLAY.rot || 0), maxPx: MAX_CELL_PX / SCENE_C });
@@ -1059,7 +1068,8 @@ export function mount(element, options = {}) {
 
   // a place without a plan: the graph of its level, from the passages, centred on it
   function renderGraph(loc) {
-    const level = get(defaultLevel(loc.id));
+    // a place holding places shows them; any other, the places around it
+    const level = get(hasPlaces(loc.id) ? loc.id : defaultLevel(loc.id));
     const focus = loc.id === level.id ? null : loc.id;
     const d = graphSvg(level, focus);
     if (!d) {
@@ -1067,13 +1077,15 @@ export function mount(element, options = {}) {
       Object.assign(SCENE, { kind: null, loc: null, box: null });
       return updateViewButtons();
     }
-    const [cx, cy] = d.focusAt;
+    // a small level opens on all of it; a large one on the place and the ones next to it
+    const small = d.box.w <= 1100 && d.box.h <= 620;
+    const [cx, cy] = small ? [d.box.cx, d.box.cy] : d.focusAt;
     byId("plan").innerHTML = `<svg class="scene-svg map-svg graph-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${cx}" data-cy="${cy}">${d.body}</g></svg>
       <div class="marks">${d.pins}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens on the place and the ones next to it; zooming out shows the whole level
-    setScene({ kind: "graph", loc: loc.id, level: level.id, box: { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
+    setScene({ kind: "graph", loc: loc.id, level: level.id, box: small ? d.box : { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
   }
 
   // after a door opens or closes, or a hidden passage is found: the plan redraws, keeping its view
@@ -1115,10 +1127,22 @@ export function mount(element, options = {}) {
     return out.join("");
   }
 
-  // the other rooms' contents, faded: clicking one goes to its room, with it shown
-  function farMarks(room, geo) {
-    if (hasPlaces(room.id)) return ""; // a place with places inside: its outline and name only
+  // the other rooms' contents, faded: clicking one goes to its room, with it shown. Their passages
+  // that leave `parentId` (the place drawn around) show too, faded: clicking one goes where it leads
+  function farMarks(room, geo, parentId) {
     const out = [];
+    const q = viewQ(room.id);
+    for (const x of parentId ? exitsOf(room.id) : []) {
+      if (isWithin(x.other, parentId)) continue; // between siblings: the plan shows it
+      const g = DMShape.glyphFor(geo.legend, x.p.id);
+      if (!g) continue;
+      const edges = geo.edgesOf.get(g);
+      const [ax, ay] = geo.mean(edges?.length ? edges : geo.cellsOf.get(g) || [[0, 0]]);
+      const tr = transition(x.from, x.other).text;
+      const tip = `→ ${destLabel(x.other, x.from)}${tr ? ` — ${tr}` : ""}`;
+      out.push(`<button class="mk far xo t-passage${x.side.visibility === "hidden" ? " check" : ""}" data-ax="${ax}" data-ay="${ay}" data-go="${esc(x.other)}" title="${esc(tip)}" aria-label="${esc(tip)}">${exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)}</button>`);
+    }
+    if (hasPlaces(room.id)) return out.join(""); // a place with places inside: its outline and name only
     for (const [g, pts] of geo.cellsOf) {
       const o = get(geo.legend[g]);
       if (!o || o.type === "passage") continue;
@@ -1331,6 +1355,7 @@ export function mount(element, options = {}) {
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
     HERE = locId;
+    markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
@@ -1454,6 +1479,42 @@ export function mount(element, options = {}) {
     if (location.hash === hash) route(); else location.hash = hash;
   }
 
+  // ---------- going through a passage (game mode) ----------
+  // A closed door opens as the party goes through. A locked or barred one, a side not found yet or
+  // a trap not dealt with asks first; « Open and go through » marks them dealt with.
+
+  function obstacles(p, end) {
+    const out = [];
+    const shut = !isOpen(p) && ["locked", "barred"].includes(authoredClosure(p));
+    if (shut) out.push({ text: t(authoredClosure(p) === "locked" ? "Locked: {0}." : "Barred: {0}.", nameOf(p)), flags: [openKey(p)] });
+    const side = p[`side_${end}`];
+    if (side?.visibility === "hidden" && !flagged(sideKey(p, end)) && !sideRevealed(side))
+      out.push({ text: t("Not found yet from this side: {0}.", nameOf(p)), flags: [sideKey(p, end)] });
+    for (const c of kids(p.id)) if (c.type === "trap" && c.armed !== false && !isDone(c))
+      out.push({ text: t("Trap not dealt with: {0}.", nameOf(c)), flags: [`${c.id}:disarmed`] });
+    return out;
+  }
+
+  function goThrough(via, toId, focusId) {
+    const [pid, end] = via.split(":");
+    const p = get(pid);
+    if (!PLAY.game || !p || p.type !== "passage") return go(toId, focusId);
+    const pass = (flags) => {
+      for (const f of flags) PLAY.flags[f] = true;
+      if (isDoor(p) && !isOpen(p)) PLAY.flags[openKey(p)] = true; // a closed door opens on passing
+      savePlay();
+      go(toId, focusId);
+    };
+    const list = obstacles(p, end);
+    if (!list.length) return pass([]);
+    const dlg = byId("pass-warn");
+    dlg.querySelector(".pass-body").innerHTML = `<h2>${esc(t("Before going through"))}</h2>
+      <ul>${list.map((o) => `<li>${esc(o.text)}</li>`).join("")}</ul>`;
+    PENDING = () => pass(list.flatMap((o) => o.flags));
+    dlg.showModal();
+  }
+  let PENDING = null;
+
   // ---------- the graph of a level ----------
   // For a place without a plan: the places under its parent ("level"), laid out from the compass
   // directions of their passages, drawn in the plan area. Clicking a place goes there.
@@ -1479,13 +1540,17 @@ export function mount(element, options = {}) {
     const lvl = get(level);
     if (!isHub(lvl) && lvl.parent && W.passages.some((p) => p.a === level || p.b === level)) nodes.unshift(lvl);
     const onMap = new Set(nodes.map((n) => n.id));
+    // the place on the map that is, or holds, `id`
+    const nodeOf = (id) => [get(id), ...ancestors(id).reverse()].find((o) => o && onMap.has(o.id))?.id || null;
     const edges = [], stubs = [];
     for (const p of W.passages) {
       const hidden = p.side_a?.visibility === "hidden" && p.side_b?.visibility === "hidden";
-      const aOn = onMap.has(p.a), bOn = onMap.has(p.b);
-      if (aOn && bOn) edges.push({ p, a: p.a, b: p.b, da: p.side_a?.direction, db: p.side_b?.direction, hidden });
-      else if (aOn || bOn) {
-        const node = aOn ? p.a : p.b, to = aOn ? p.b : p.a;
+      const na = nodeOf(p.a), nb = nodeOf(p.b);
+      if (na && nb && na !== nb) edges.push({ p, a: na, b: nb, da: p.side_a?.direction, db: p.side_b?.direction, hidden });
+      else if (na === nb ? na && (p.a === na || p.b === na) : na || nb) {
+        // one end on the map (or inside a place on it), the other elsewhere: a stub to it
+        const aOn = na === nb ? p.a === na : !!na;
+        const node = aOn ? na : nb, to = aOn ? p.b : p.a;
         const side = (aOn ? p.side_a : p.side_b) || {};
         stubs.push({ p, node, to, dir: side.direction, hidden: side.visibility === "hidden", end: aOn ? "a" : "b" });
       }
@@ -1515,7 +1580,7 @@ export function mount(element, options = {}) {
     const order = [...nodes].sort((a, b) => (b.id === focusId) - (a.id === focusId));
     for (const start of order) {
       if (pos.has(start.id)) continue;
-      if (pos.size) { const xs = [...pos.values()].map((p) => p[0]); put(start.id, ...free(Math.max(...xs) + 3, 0)); }
+      if (pos.size) { const xs = [...pos.values()].map((p) => p[0]); put(start.id, ...free(Math.max(...xs) + 2, 0)); }
       else put(start.id, 0, 0);
       const queue = [start.id];
       while (queue.length) {
@@ -1947,6 +2012,20 @@ export function mount(element, options = {}) {
 
   // ---------- loading ----------
 
+  // the tree of places (the Places menu): each place, its places inside, folded but for the way to here
+  function treeHtml(id) {
+    const sub = kids(id).filter((c) => c.type === "location" && !c.template);
+    const link = `<button class="link" data-go="${esc(id)}" data-tree="${esc(id)}">${esc(nameOf(get(id)))}</button>`;
+    return sub.length ? `<li><details data-tree-of="${esc(id)}"><summary>${link}</summary><ul>${sub.map((c) => treeHtml(c.id)).join("")}</ul></details></li>` : `<li>${link}</li>`;
+  }
+  function markTree(locId) {
+    const tree = byId("tree");
+    if (!tree) return;
+    const way = new Set([...ancestors(locId), get(locId)].map((o) => o.id));
+    tree.querySelectorAll("details[data-tree-of]").forEach((d) => (d.open = way.has(d.dataset.treeOf)));
+    tree.querySelectorAll("[data-tree]").forEach((b) => b.classList.toggle("here", b.dataset.tree === locId));
+  }
+
   function loadWorld(world) {
     const w = indexWorld(world);
     if (!w.root) throw new Error(t("No root location (a location without a parent)."));
@@ -1955,6 +2034,7 @@ export function mount(element, options = {}) {
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
     LAST.map = ""; LAST.scenario = `#${SC_PREFIX}`;
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template);
+    byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
     byId("jump-list").innerHTML = locs
       .map((l) => `<option value="${esc(nameOf(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
     // the place to open, unless the address names one
@@ -1971,6 +2051,8 @@ export function mount(element, options = {}) {
     const sh = ev.target.closest("[data-show]");
     if (sh && W) return showToPlayers(get(sh.dataset.show));
     if (ev.target.closest("[data-handout-close]")) return byId("handout").close();
+    const pw = ev.target.closest("[data-pass]");
+    if (pw) { ev.preventDefault(); byId("pass-warn").close(); const f = PENDING; PENDING = null; if (pw.dataset.pass === "go" && f) f(); return; }
     const ac = ev.target.closest("[data-action]");
     if (ac) { ac.closest("details")?.removeAttribute("open"); return OPT.actions?.[Number(ac.dataset.action)]?.onSelect?.(); }
     const rs = ev.target.closest("[data-reset]");
@@ -2001,7 +2083,11 @@ export function mount(element, options = {}) {
     const tb = ev.target.closest("[data-turn]");
     if (tb) return turn(Number(tb.dataset.turn));
     const gt = ev.target.closest("[data-go]");
-    if (gt) { ev.preventDefault(); go(gt.dataset.go, gt.dataset.focus); }
+    if (gt) {
+      ev.preventDefault();
+      gt.closest(".tree-menu")?.removeAttribute("open");
+      if (gt.dataset.via) goThrough(gt.dataset.via, gt.dataset.go, gt.dataset.focus); else go(gt.dataset.go, gt.dataset.focus);
+    }
   });
   on(window, "hashchange", route);
   on(ROOT, "click", (ev) => { if (NO_CLICK) { NO_CLICK = false; ev.stopPropagation(); ev.preventDefault(); } }, { capture: true });

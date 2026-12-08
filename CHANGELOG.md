@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+- **The tree of places.** A Places button lists every place and the places inside it, folded but for the way to where you are; clicking one goes there.
+- **A place holding places shows them.** A place without a plan whose places have no plans either, such as a village holding its tavern, now shows the graph of its own places instead of itself as one box among its neighbours. The breadcrumb still goes up.
+- **Graph lines into places.** A passage that leads inside a place on the graph draws a line to that place, not a stub. Passages leaving from deeper inside a place show as stubs too.
+- **Places without passages between them sit closer together**, and a small graph opens on all of it.
+- **The other rooms' ways out.** On a plan, the other rooms' passages that leave the place drawn show faded, with where they lead on hover; clicking one goes there. Passages between those rooms show nothing more.
+- **Game mode: going through a passage.** Following an exit through a closed door opens it. A door locked or barred, a side not found yet or a trap not dealt with asks first: « Open and go through » marks them open, found or disarmed. Jumps that do not cross a passage (search, breadcrumb, graph, the Places menu) go straight there.
+
 ## 0.3.0 — 2026-12-08
 
 - **Languages.** `locale: "fr"` shows the viewer's own words in French; an object of translations gives any other language. The world's texts stay as written.

@@ -124,6 +124,11 @@ const fr = {
   "No scenes in this quest.": "Aucune scène dans cette quête.",
   "This world has no scenario yet: no quest, no scene (SPEC §12).": "Ce monde n’a pas encore de scénario : ni quête, ni scène (SPEC §12).",
   "Scene:": "Scène :", "Scenes:": "Scènes :",
+  "Every place, and the places inside it": "Tous les lieux, et les lieux qu’ils contiennent",
+  "Before going through": "Avant de passer", Cancel: "Annuler", "Open and go through": "Ouvrir et passer",
+  "Locked: {0}.": "À déverrouiller : {0}.", "Barred: {0}.": "À débarrer : {0}.",
+  "Not found yet from this side: {0}.": "Pas encore découvert de ce côté : {0}.",
+  "Trap not dealt with: {0}.": "Piège à régler : {0}.",
 };
 delete fr.Feature_;
 

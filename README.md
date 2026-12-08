@@ -6,7 +6,8 @@ It is the viewer of [openworld.observer](https://openworld.observer), where you 
 
 - **One location at a time**: its description, what is in it, its exits around it by compass direction, and its floor plan (square or hex grids, terrain, roads, doors open or closed, secret passages).
 - **The whole place around it**: the other rooms of the same building, floor or village, with what is in them, faded. Zoom with the buttons, the wheel or a pinch; drag to move around.
-- **A graph of the level** for places without a plan, drawn from the passages' compass directions.
+- **A graph of the level** for places without a plan, drawn from the passages' compass directions; a place that holds places shows its own.
+- **The tree of places**, in the Places menu.
 - **The scenario**: quests, their scenes and the clues that lead from one to the next.
 - **Play state**: places visited, secrets found, doors opened, creatures defeated, loot taken. The viewer does not decide where this is kept: the page that embeds it does.
 
@@ -15,8 +16,8 @@ It is the viewer of [openworld.observer](https://openworld.observer), where you 
 Like any script: one JavaScript file and one stylesheet.
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openworld-viewer@0.1/dist/openworld-viewer.min.css">
-<script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.1/dist/openworld-viewer.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openworld-viewer@0.4/dist/openworld-viewer.min.css">
+<script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.4/dist/openworld-viewer.min.js"></script>
 ```
 
 The same files are attached to each [GitHub release](https://github.com/gavrilo-bozovic/openworld-viewer/releases), to copy onto your own server. With a bundler:
@@ -81,11 +82,12 @@ One viewer per page: mounting again replaces the previous one.
   visited: ["inn-common-room", "inn-cellar"],   // places visited, in game mode
   flags: {                                        // SPEC.md, Appendix A
     "cellar-trapdoor:a:found": true,              // a hidden side of a passage, found
-    "cellar-trapdoor:open": true,                 // a door, opened or closed by the DM
+    "cellar-trapdoor:open": true,                 // a door, opened or closed by the DM, or passed in game mode
     "goblin-band:done": true,                     // creatures defeated, loot taken, trap triggered…
     "scene-ambush:reached": true                  // a scene reached
   },
-  game: true,                                     // game mode: places shown are marked visited
+  game: true,                                     // game mode: places shown are marked visited, doors open as the party
+                                                  // goes through, and a locked door, a hidden side or a trap asks first
   rot: 0                                          // the DM's turn of the view, in quarter turns
 }
 ```

@@ -285,6 +285,25 @@
 
   .menu-list hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
 
+  /* the tree of places */
+  .tree-list { width: min(360px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow: auto; font-size: 14px; }
+  .tree-list ul { list-style: none; margin: 0; padding: 0 0 0 14px; }
+  .tree-list > nav > ul { padding: 0; }
+  .tree-list li { margin: 1px 0; }
+  .tree-list li:not(:has(details)) { padding-left: 14px; }
+  .tree-list summary { cursor: pointer; }
+  .tree-list summary::marker { color: var(--muted, #888); }
+  .tree-list .link { text-align: left; }
+  .tree-list .link.here { font-weight: 700; color: var(--accent); }
+
+  /* going through a passage that is in the way (game mode) */
+  .pass-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+  .pass-dialog ul { margin: 0; padding-left: 20px; line-height: 1.5; }
+  .btn.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+
+  /* other rooms' ways out of the place drawn */
+  .mk.far.xo { font-size: 13px; font-weight: 700; line-height: 1; }
+
   /* Phone */
   @media (max-width: 760px) {
     .xi-btn { width: 36px; height: 36px; font-size: 18px; }
