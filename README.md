@@ -1,6 +1,6 @@
 # OpenWorld Viewer
 
-Embeddable viewer for [OpenWorld Format](https://openworld.observer) (`.owf`) tabletop RPG worlds: floor plans, hexcrawls, passages, NPCs, mobs and quests, with play state kept by the host page.
+Embeddable viewer for [OpenWorld Format](https://openworld.observer) (`.owf`) tabletop RPG worlds: floor plans, hexcrawls, passages, NPCs, mobs and clues, with play state kept by the host page.
 
 It is the viewer of [openworld.observer](https://openworld.observer), where you can [try it on the example world](https://openworld.observer/example).
 
@@ -8,7 +8,6 @@ It is the viewer of [openworld.observer](https://openworld.observer), where you 
 - **The whole place around it**: the other rooms of the same building, floor or village, with what is in them, faded. Zoom with the buttons, the wheel or a pinch; drag to move around.
 - **A graph of the level** for places without a plan, drawn from the passages' compass directions; a place that holds places shows its own.
 - **The tree of places**, in the Places menu.
-- **The scenario**: quests, their scenes and the clues that lead from one to the next.
 - **Play state**: places visited, secrets found, doors opened, creatures defeated, loot taken. The viewer does not decide where this is kept: the page that embeds it does.
 
 ## Include it
@@ -56,7 +55,7 @@ The viewer fills the element it is mounted in, so give that element a height. Th
 | `home` | `{ href, label, title }`: a link before the world's title, back to your site. |
 | `actions` | `[{ label, onSelect }]`: more entries at the end of the Menu, such as "Close the world". |
 | `onOpenFile(file)` | Shows an "Open a file" button and accepts dropped files; your page reads the file and mounts the world. |
-| `setTitle` | `false` leaves `document.title` alone. By default it shows the place or scene on screen. |
+| `setTitle` | `false` leaves `document.title` alone. By default it shows the place on screen. |
 | `locale` | The language of the viewer's own words: `"en"` (default), `"fr"`, or an object `{ "English text": "translation" }`. The world's texts are shown as written. |
 | `pins` | `[{ location, label, title }]`: places the page marks on the plans and the graph, such as where the party is. A pin shows on the place drawn that is, or holds, its location; clicking it goes there. |
 | `onNavigate(locationId)` | Called when another location is shown, so the page can show its own things about it. |
@@ -83,8 +82,7 @@ One viewer per page: mounting again replaces the previous one.
   flags: {                                        // SPEC.md, Appendix A
     "cellar-trapdoor:a:found": true,              // a hidden side of a passage, found
     "cellar-trapdoor:open": true,                 // a door, opened or closed by the DM, or passed in game mode
-    "goblin-band:done": true,                     // creatures defeated, loot taken, trap triggered…
-    "scene-ambush:reached": true                  // a scene reached
+    "goblin-band:done": true                      // creatures defeated, loot taken, trap triggered…
   },
   game: true,                                     // game mode: places shown are marked visited, doors open as the party
                                                   // goes through, and a locked door, a hidden side or a trap asks first
@@ -112,7 +110,7 @@ Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts o
 
 ## Also exported
 
-`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8) and `OpenWorldViewer.DMScenario` (quests, scenes and clues, SPEC.md §12), for tools and linters that should read worlds exactly as the viewer does. They are also available alone: `import "openworld-viewer/shape"` defines `globalThis.DMShape`. `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
+`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8), for tools and linters that should read worlds exactly as the viewer does. It is also available alone: `import "openworld-viewer/shape"` defines `globalThis.DMShape`. `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
 
 ## Develop
 

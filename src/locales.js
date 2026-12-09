@@ -1,14 +1,11 @@
 // The viewer's own words in other languages, keyed by the English text (options.locale).
 // Only the interface: the world's texts are shown as the world gives them.
 // {0}, {1}… stand for the values put into the sentence.
-
 const fr = {
   en: "fr",
   ":": " :",
   // header, toolbar
-  Home: "Accueil", View: "Vue", Map: "Carte", Scenario: "Scénario",
-  "The places, room by room": "Les lieux, pièce par pièce",
-  "The quests, their scenes and the clues between them": "Les quêtes, leurs scènes et les indices qui les relient",
+  Home: "Accueil", View: "Vue", Map: "Carte",
   "Go to a place…": "Aller à un lieu…",
   "In game mode, every place you go to is marked as visited": "En mode jeu, chaque lieu où tu vas est noté comme visité",
   "Game mode": "Mode jeu", "Open a file": "Ouvrir un fichier", Menu: "Menu",
@@ -23,7 +20,6 @@ const fr = {
   "Turn the view 90° right ( ] )": "Tourner la vue de 90° à droite ( ] )", "Turn the view right": "Tourner la vue à droite",
   "Compass: {0} at the top": "Boussole : {0} en haut", north: "nord", east: "est", south: "sud", west: "ouest",
   "Description and notes": "Description et notes", Card: "Fiche",
-  "Show everything": "Tout montrer", Fit: "Tout", "Scenes and clues": "Scènes et indices", Quests: "Quêtes",
   "Document for the players": "Document pour les joueurs", Close: "Fermer",
   "This file is not a valid OpenWorld Format file.": "Ce fichier n’est pas un monde OpenWorld Format valide.",
   "No root location (a location without a parent).": "Aucun lieu racine (un lieu sans parent).",
@@ -42,7 +38,7 @@ const fr = {
   "Read aloud": "À lire", "DM notes": "Notes du MJ", "Then appears": "Puis apparaît",
   // types, groups
   Location: "Lieu", Passage: "Passage", Feature_: "Décor", "Random encounters": "Rencontres aléatoires",
-  Services: "Services", Quest: "Quête", Scene: "Scène",
+  Services: "Services", Scene: "Scène",
   Passages: "Passages", NPCs: "PNJ", Traps: "Pièges", Documents: "Documents", Clues: "Indices",
   Features: "Décor", Events: "Événements", Encounters: "Rencontres",
   // directions
@@ -66,7 +62,7 @@ const fr = {
   triggered: "déclenché", seen: "vu", taken: "pris", defeated: "vaincu", happened: "arrivé", given: "remis",
   open: "ouverte", "template:": "modèle :",
   "They carry what is listed below: it is the party's once they are defeated.": "Sur eux : ce qui est listé dessous. Il revient au groupe quand ils sont vaincus.",
-  "points to:": "mène à :", "scene:": "scène :", "leads to:": "conduit à :",
+  "points to:": "mène à :",
   role: "rôle", attitude: "attitude", "personality:": "personnalité :", "goals:": "objectifs :",
   trigger: "déclencheur", detect: "détection", disarm: "désamorçage", save: "sauvegarde", damage: "dégâts",
   "not armed at the start": "pas armé au départ", resets: "se réarme", when: "quand", repeats: "se répète",
@@ -96,34 +92,7 @@ const fr = {
   "Nothing is placed on this plan.": "Rien n’est placé sur ce plan.", "Nothing here.": "Rien ici.",
   "leaves {0}": "quitte {0}", "enters {0}": "entre dans {0}", "Has places inside": "Contient d’autres lieux",
   // scenario
-  "▶ start": "▶ début", "■ end": "■ fin", "⚡ proactive": "⚡ proactive",
-  "All quests": "Toutes les quêtes", "Clues without a scene": "Indices sans scène",
-  "They lead to a scene, but it is not known in which scene they are found: give them a <code>node</code>.":
-    "Ils mènent à une scène, mais on ne sait pas dans quelle scène ils se trouvent : donne-leur un <code>node</code>.",
-  "of the quest": "de la quête", "comes to the players, no clue needed": "vient aux joueurs, sans indice",
-  "{0} clue": "{0} indice", "{0} clues": "{0} indices", "lead to the scene": "mènent à la scène",
-  "fewer than three clues": "moins de trois indices", "clue(s) from one scene to another": "indice(s) d’une scène à une autre",
-  "scene of another quest": "scène d’une autre quête", "scene reached": "scène atteinte", "clue not found yet": "indice pas encore trouvé",
-  "Turn on game mode to track scenes reached and clues found.": "Active le mode jeu pour suivre les scènes atteintes et les indices trouvés.",
-  "where:": "où :", "▶ quest start": "▶ début de quête", "■ quest end": "■ fin de quête", reached: "atteinte",
-  Locations: "Lieux", "Clues leading here": "Indices qui mènent ici",
-  "The Three Clue Rule asks for {0}: players will miss some clues, misread others and ignore the rest.":
-    "La règle des trois indices en demande {0} : les joueurs en rateront, en comprendront mal et en ignoreront.",
-  "Quest start: it needs no clue.": "Début de quête : pas besoin d’indice.",
-  "Proactive scene: it needs no clue.": "Scène proactive : pas besoin d’indice.",
-  "from {0}": "depuis {0}", "Clues found here": "Indices trouvés ici", "Also in the scene": "Aussi dans la scène",
-  "{0} quest": "{0} quête", "{0} quests": "{0} quêtes", "{0} scene": "{0} scène", "{0} scenes": "{0} scènes",
-  "{0} clues that lead to a scene.": "{0} indices qui mènent à une scène.",
-  "Sub-quests": "Sous-quêtes", Starts: "Débuts", Ends: "Fins", "Fewer than three clues": "Moins de trois indices",
-  "Click a scene to open its card, an arrow to see its clues.": "Clique sur une scène pour ouvrir sa fiche, sur une flèche pour voir ses indices.",
-  "Only {0} clue leads here: the Three Clue Rule asks for {1}.": "Un seul indice mène ici : la règle des trois indices en demande {1}.",
-  "Only {0} clues lead here: the Three Clue Rule asks for {1}.": "Seulement {0} indices mènent ici : la règle des trois indices en demande {1}.",
-  "{0} clue leads here": "{0} indice mène ici", "{0} clues lead here": "{0} indices mènent ici",
-  "{0} scene with fewer than {1} clues": "{0} scène avec moins de {1} indices",
-  "{0} scenes with fewer than {1} clues": "{0} scènes avec moins de {1} indices",
-  "No scenes in this quest.": "Aucune scène dans cette quête.",
-  "This world has no scenario yet: no quest, no scene (SPEC §12).": "Ce monde n’a pas encore de scénario : ni quête, ni scène (SPEC §12).",
-  "Scene:": "Scène :", "Scenes:": "Scènes :",
+  "where:": "où :",
   "Every place, and the places inside it": "Tous les lieux, et les lieux qu’ils contiennent",
   "Before going through": "Avant de passer", Cancel: "Annuler", "Open and go through": "Ouvrir et passer",
   "Locked: {0}.": "À déverrouiller : {0}.", "Barred: {0}.": "À débarrer : {0}.",
@@ -131,5 +100,4 @@ const fr = {
   "Trap not dealt with: {0}.": "Piège à régler : {0}.",
 };
 delete fr.Feature_;
-
 export const LOCALES = { en: {}, fr };

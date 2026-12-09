@@ -1,6 +1,6 @@
 // OpenWorld Viewer — an embeddable DM viewer for OpenWorld Format worlds (https://openworld.observer).
 // Shows one location at a time: its contents in the centre, its exits around it by compass
-// direction, its floor plan, a map of its level, and the scenario (quests, scenes, clues).
+// direction, its floor plan and a map of its level.
 //
 //   const viewer = OpenWorldViewer.mount(element, { world, state, onChange, … });
 //
@@ -8,11 +8,9 @@
 // state it is given and reports every change through onChange. Without onChange it keeps the
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
 import "./shape.js";
-import "./scenario.js";
 import { LOCALES } from "./locales.js";
 
 const DMShape = globalThis.DMShape;
-const DMScenario = globalThis.DMScenario;
 
 const DIRS = {
   n: { arrow: "↑", label: "north" },
@@ -79,7 +77,7 @@ function exitMark(d, cell, nature) {
 const TYPE_LABELS = {
   location: "Location", passage: "Passage", mob: "Creatures", loot: "Loot", clue: "Clue",
   npc: "NPC", trap: "Trap", fixture: "Feature", event: "Event",
-  "encounter-table": "Random encounters", service: "Services", document: "Document", quest: "Quest", node: "Scene",
+  "encounter-table": "Random encounters", service: "Services", document: "Document",
 };
 const OBJECT_ORDER = ["npc", "mob", "fixture", "loot", "document", "clue", "trap", "event", "encounter-table", "service"];
 const NATURES = {
@@ -126,10 +124,6 @@ function template(opts) {
   const actions = (opts.actions || []).map((a, i) => `<button class="btn" data-action="${i}">${esc(a.label)}</button>`).join("");
   return `<header class="topbar">
     <h1>${home}<span id="world-title">OpenWorld Viewer</span></h1>
-    <nav class="modes" aria-label="${t("View")}">
-      <button data-mode="map" aria-pressed="true" title="${t("The places, room by room")}">${t("Map")}</button>
-      <button data-mode="scenario" aria-pressed="false" title="${t("The quests, their scenes and the clues between them")}">${t("Scenario")}</button>
-    </nav>
     <input id="jump" list="jump-list" placeholder="${t("Go to a place…")}" autocomplete="off">
     <datalist id="jump-list"></datalist>
     ${opts.gameToggle === false ? `<input id="game" type="checkbox" hidden>` : `<label class="toggle" title="${t("In game mode, every place you go to is marked as visited")}">
@@ -212,19 +206,6 @@ function template(opts) {
     <div class="edge se" data-dir="se"></div>
   </main>
 
-  <main id="scenario" class="scenario" hidden>
-    <aside id="sc-quests" class="sc-side" aria-label="${t("Quests")}"></aside>
-    <div class="sc-mid">
-      <div class="sc-zoom" role="group" aria-label="${t("Zoom")}">
-        <button class="btn" data-zoom="-1" title="${t("Zoom out")}">−</button>
-        <button class="btn" data-zoom="0" title="${t("Show everything")}">${t("Fit")}</button>
-        <button class="btn" data-zoom="1" title="${t("Zoom in")}">+</button>
-      </div>
-      <div id="sc-graph" class="sc-graph" aria-label="${t("Scenes and clues")}"></div>
-    </div>
-    <aside id="sc-detail" class="sc-detail" aria-live="polite" aria-label="${t("Card")}"></aside>
-  </main>
-
   <dialog id="handout" class="handout-dialog" aria-label="${t("Document for the players")}">
     <div class="handout-body"></div>
     <form method="dialog"><button class="btn" data-handout-close>${t("Close")}</button></form>
@@ -301,10 +282,14 @@ export function mount(element, options = {}) {
   function indexWorld(world) {
     SHAPES.clear();
     const byId = new Map();
-    for (const o of world.objects) byId.set(o.id, o);
+    // the scenario is not part of a world since OWF 0.7 (SPEC §12): an older world's quests and
+    // nodes, and what sits in them, are left out
+    const all = new Map(world.objects.map((o) => [o.id, o]));
+    const story = (o) => { for (const seen = new Set(); o && !seen.has(o.id); seen.add(o.id), o = all.get(o.parent)) if (o.type === "quest" || o.type === "node") return true; return false; };
+    for (const o of world.objects) if (!story(o)) byId.set(o.id, o);
     // resolve template instances: template fields, then the instance's own fields
     for (const o of world.objects) {
-      if (o.from && byId.has(o.from)) {
+      if (byId.has(o.id) && o.from && byId.has(o.from)) {
         const { template, id, ...base } = byId.get(o.from);
         byId.set(o.id, { ...base, ...o });
       }
@@ -341,7 +326,7 @@ export function mount(element, options = {}) {
       }
     }
     const root = [...byId.values()].find((o) => o.type === "location" && !o.parent && !o.template);
-    return { info, version: String(world.version || "0.1"), byId, children, passages, clueTargets, keys, root, inherit: inheritFrom, sc: DMScenario.index(byId) };
+    return { info, version: String(world.version || "0.1"), byId, children, passages, clueTargets, keys, root, inherit: inheritFrom };
   }
 
   const get = (id) => W.byId.get(id);
@@ -610,10 +595,6 @@ export function mount(element, options = {}) {
       case "clue":
         parts.push(md(o.content));
         if (o.targets?.length) parts.push(`<div class="kv">${t("points to:")} ${o.targets.map((t) => goTarget(t)).join(", ")}</div>`);
-        if (o.leads_to?.length || W.sc.clueNode.get(o.id)?.node) {
-          const from = W.sc.clueNode.get(o.id)?.node;
-          parts.push(`<div class="kv sc-line">${from ? `${t("scene:")} ${nodeLink(from)}` : ""}${from && o.leads_to?.length ? " · " : ""}${o.leads_to?.length ? `${t("leads to:")} ${o.leads_to.map((t) => nodeLink(t)).join(", ")}` : ""}</div>`);
-        }
         break;
       case "npc":
         parts.push(kv("role", esc(o.role)), kv("attitude", esc(ATTITUDES[o.attitude] || o.attitude)));
@@ -1361,7 +1342,6 @@ export function mount(element, options = {}) {
 
   let NAVIGATED = null; // the last place told to onNavigate
   function render(locId, focusId) {
-    setMode("map");
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
     HERE = locId;
@@ -1394,7 +1374,6 @@ export function mount(element, options = {}) {
     const conds = (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}</h2>
       ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
-      ${scenesHere(locId)}
       ${md(loc.description)}
       ${loc.notes ? `<div class="notes">${md(loc.notes)}</div>` : ""}`;
     const backlinks = clueIn.length ? `<h3>${t("Clues pointing here")}</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
@@ -1478,8 +1457,6 @@ export function mount(element, options = {}) {
   function route() {
     if (!W) return;
     const h = decodeURIComponent(location.hash.slice(1));
-    if (h.startsWith(SC_PREFIX)) { LAST.scenario = location.hash; return renderScenario(...h.slice(SC_PREFIX.length).split("/")); }
-    LAST.map = location.hash;
     const [locId, focusId] = h.split("/");
     render(locId || W.root.id, focusId);
   }
@@ -1709,317 +1686,6 @@ export function mount(element, options = {}) {
     };
   }
 
-  // ---------- scenario (SPEC.md §12) ----------
-  // Quests on the left, the scenes (nodes) of the chosen quest as a graph in the middle, joined by
-  // the clues that lead from one to the next, and the chosen scene's card on the right.
-  // Address: #scenario:<quest>/<node>; no quest shows them all.
-
-  const SC_PREFIX = "scenario:";
-  const SC = { quest: "", node: null, edge: null, zoom: 1 };
-  const LAST = { map: "", scenario: `#${SC_PREFIX}` };
-  const scHash = (quest, node) => `#${SC_PREFIX}${encodeURIComponent(quest || "")}${node ? `/${encodeURIComponent(node)}` : ""}`;
-  const reached = (id) => flagged(`${id}:reached`);
-  const clueFound = (c) => isDone(c) || flagged(`${c.id}:found`);
-  const scSeen = () => PLAY.game || W.sc.nodes.some((n) => reached(n.id)) || W.sc.clues.some(clueFound);
-  const nodeLink = (id, label) => `<button class="link" data-scene="${esc(id)}">${esc(label ?? nameOf(get(id)))}</button>`;
-  const questLink = (id) => `<button class="link" data-quest="${esc(id)}">${esc(nameOf(get(id)))}</button>`;
-
-  function setMode(mode) {
-    ROOT.dataset.view = mode;
-    byId("stage").hidden = mode !== "map";
-    byId("scenario").hidden = mode !== "scenario";
-    ROOT.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
-  }
-
-  // keeps the quest shown when the node is part of it
-  function goScene(nodeId) {
-    const n = get(nodeId);
-    const keep = SC.quest && n && W.sc.questTree(SC.quest).includes(n.parent);
-    location.hash = scHash(keep ? SC.quest : "", nodeId);
-  }
-
-  // the scenes shown, the scenes of other quests they are linked to, and one arrow per pair of
-  // scenes, carrying every clue that leads from the first to the second
-  function scenarioGraph(questId) {
-    const sc = W.sc;
-    const inQuest = questId ? new Set(sc.questTree(questId)) : null;
-    const shown = sc.nodes.filter((n) => !inQuest || inQuest.has(n.parent)).map((n) => n.id);
-    const isShown = new Set(shown);
-    const ghosts = new Set();
-    const pairs = new Map();
-    for (const c of sc.clues) {
-      const from = sc.clueNode.get(c.id)?.node;
-      if (!from || !get(from)) continue;
-      for (const to of c.leads_to || []) {
-        if (!get(to) || to === from || (!isShown.has(from) && !isShown.has(to))) continue;
-        if (!isShown.has(from)) ghosts.add(from);
-        if (!isShown.has(to)) ghosts.add(to);
-        const k = `${from}>${to}`;
-        if (!pairs.has(k)) pairs.set(k, { key: k, from, to, clues: [] });
-        pairs.get(k).clues.push(c);
-      }
-    }
-    return { shown, ghosts: [...ghosts], edges: [...pairs.values()] };
-  }
-
-  // layered left to right from the quest starts: each scene one column after the scenes that lead
-  // to it (arrows that loop back are left out of the layering); rows ordered to keep arrows short;
-  // with every quest shown, one band per top-level quest
-  function scenarioLayout({ shown, ghosts, edges }, questId) {
-    const ids = [...shown, ...ghosts];
-    const out = new Map(ids.map((i) => [i, []])), inn = new Map(ids.map((i) => [i, []]));
-    for (const e of edges) { out.get(e.from).push(e.to); inn.get(e.to).push(e.from); }
-    const rank = (id) => { const n = get(id); return n.start ? 0 : n.proactive ? 1 : inn.get(id).length ? 3 : 2; };
-    const order = [...ids].sort((a, b) => rank(a) - rank(b));
-    const state = new Map(), back = new Set();
-    const dfs = (id) => {
-      state.set(id, 1);
-      for (const t of out.get(id)) { if (state.get(t) === 1) back.add(`${id}>${t}`); else if (!state.has(t)) dfs(t); }
-      state.set(id, 2);
-    };
-    order.forEach((id) => { if (!state.has(id)) dfs(id); });
-    const layer = new Map(ids.map((i) => [i, 0])), indeg = new Map(ids.map((i) => [i, 0]));
-    for (const e of edges) if (!back.has(e.key)) indeg.set(e.to, indeg.get(e.to) + 1);
-    const queue = order.filter((i) => !indeg.get(i));
-    while (queue.length) {
-      const id = queue.shift();
-      for (const t of out.get(id)) {
-        if (back.has(`${id}>${t}`)) continue;
-        layer.set(t, Math.max(layer.get(t), layer.get(id) + 1));
-        indeg.set(t, indeg.get(t) - 1);
-        if (!indeg.get(t)) queue.push(t);
-      }
-    }
-    // one band per quest that has scenes shown, in the order the story reaches them; scenes of other
-    // quests (ghosts) go with the band they are linked to
-    const isGhost = new Set(ghosts);
-    const bandOf = (id) => {
-      if (!isGhost.has(id)) return get(id).parent;
-      const near = [...inn.get(id), ...out.get(id)].find((x) => !isGhost.has(x));
-      return near ? get(near).parent : get(id).parent;
-    };
-    const minLayer = (b) => Math.min(...ids.filter((id) => bandOf(id) === b).map((id) => layer.get(id)));
-    const bands = [...new Set(order.map(bandOf))].sort((x, y) => minLayer(x) - minLayer(y));
-    const single = bands.length === 1;
-    const COLW = 250, ROWH = 96, NW = 190, NH = 60, HEAD = single ? 0 : 34, GAP = 30;
-    const pos = new Map(), bandBoxes = [];
-    let top = 30;
-    for (const b of bands) {
-      const mine = order.filter((id) => bandOf(id) === b);
-      const cols = new Map();
-      for (const id of mine) { const l = layer.get(id); if (!cols.has(l)) cols.set(l, []); cols.get(l).push(id); }
-      const row = new Map();
-      const keys = [...cols.keys()].sort((x, y) => x - y);
-      keys.forEach((l) => cols.get(l).forEach((id, i) => row.set(id, i)));
-      // two sweeps: each scene near the average row of the scenes leading to it
-      for (let sweep = 0; sweep < 2; sweep++) for (const l of keys) {
-        const bary = (id) => { const p = inn.get(id).filter((x) => row.has(x) && layer.get(x) < l); return p.length ? p.reduce((s, x) => s + row.get(x), 0) / p.length : row.get(id); };
-        cols.get(l).sort((x, y) => bary(x) - bary(y)).forEach((id, i) => row.set(id, i));
-      }
-      const rows = Math.max(1, ...[...cols.values()].map((c) => c.length));
-      for (const id of mine) pos.set(id, [30 + NW / 2 + layer.get(id) * COLW, top + HEAD + NH / 2 + 14 + row.get(id) * ROWH]);
-      const h = HEAD + rows * ROWH + 10;
-      if (!single) bandBoxes.push({ id: b, top, h });
-      top += h + GAP;
-    }
-    const width = 60 + NW + Math.max(0, ...[...layer.values()]) * COLW;
-    return { pos, back, bands: bandBoxes, width: Math.max(width, 400), height: top, NW, NH };
-  }
-
-  function scenarioSvg(questId) {
-    const sc = W.sc;
-    const g = scenarioGraph(questId);
-    if (!g.shown.length) return `<p class="sc-empty">${t(sc.nodes.length ? "No scenes in this quest." : "This world has no scenario yet: no quest, no scene (SPEC §12).")}</p>`;
-    const L = scenarioLayout(g, questId);
-    const { NW, NH } = L;
-    const seen = scSeen();
-    const ghost = new Set(g.ghosts);
-    const bands = L.bands.map((b) => b.id ? `<g class="sc-band"><rect x="8" y="${b.top}" width="${L.width - 16}" height="${b.h}" rx="12"/>
-      <text x="22" y="${b.top + 22}" data-quest="${esc(b.id)}">${esc(nameOf(get(b.id)))}</text></g>` : "").join("");
-    const mid = (a, b, c, d) => [(a[0] + 3 * b[0] + 3 * c[0] + d[0]) / 8, (a[1] + 3 * b[1] + 3 * c[1] + d[1]) / 8];
-    const edges = g.edges.map((e) => {
-      const [x1, y1] = L.pos.get(e.from), [x2, y2] = L.pos.get(e.to);
-      let pts;
-      if (!L.back.has(e.key) && x2 > x1) pts = [[x1 + NW / 2, y1], [x1 + NW / 2 + 70, y1], [x2 - NW / 2 - 70, y2], [x2 - NW / 2 - 6, y2]];
-      else { const dy = 46 + Math.abs(x2 - x1) * 0.12; pts = [[x1, y1 + NH / 2], [x1, y1 + NH / 2 + dy], [x2, y2 + NH / 2 + dy], [x2, y2 + NH / 2 + 6]]; }
-      const d = `M${pts[0]}C${pts[1]} ${pts[2]} ${pts[3]}`;
-      const found = e.clues.some(clueFound);
-      const cls = ["sc-edge", seen ? (found ? "found" : "unfound") : "", SC.edge === e.key ? "selected" : "", L.back.has(e.key) ? "loop" : ""].filter(Boolean).join(" ");
-      const [mx, my] = mid(...pts);
-      const tip = `${t(e.clues.length > 1 ? "{0} clues" : "{0} clue", e.clues.length)}: ${nameOf(get(e.from))} → ${nameOf(get(e.to))}`;
-      return `<g class="${cls}" data-edge="${esc(e.key)}"><title>${esc(tip)}</title><path class="hit" d="${d}"/><path class="line" d="${d}" marker-end="url(#sc-arrow)"/>
-        ${e.clues.length > 1 ? `<circle cx="${mx}" cy="${my}" r="10"/><text x="${mx}" y="${my + 4}" text-anchor="middle">${e.clues.length}</text>` : ""}</g>`;
-    });
-    const nodes = [...g.shown, ...g.ghosts].map((id) => {
-      const n = get(id);
-      const [x, y] = L.pos.get(id);
-      const k = sc.incoming(id).length;
-      const short = sc.short(n);
-      const cls = ["sc-node", id === SC.node ? "selected" : "", ghost.has(id) ? "ghost" : "", seen ? (reached(id) ? "reached" : "unreached") : ""].filter(Boolean).join(" ");
-      const lines = twoLines(nameOf(n), 26);
-      const kinds = [n.start ? ["start", t("▶ start")] : null, n.end ? ["end", t("■ end")] : null, n.proactive ? ["proactive", t("⚡ proactive")] : null].filter(Boolean);
-      let px = x - NW / 2 + 8;
-      const pills = kinds.map(([c, t]) => { const w = 12 + t.length * 6.4; const s = `<g class="pill ${c}"><rect x="${px}" y="${y - NH / 2 - 9}" width="${w}" height="18" rx="9"/><text x="${px + w / 2}" y="${y - NH / 2 + 4}" text-anchor="middle">${t}</text></g>`; px += w + 4; return s; }).join("");
-      const countText = short ? `⚠ ${k}/${sc.RULE}` : sc.exempt(n) && !k ? "" : t(k > 1 ? "{0} clues" : "{0} clue", k);
-      const cw = 14 + countText.length * 6.6;
-      const count = countText ? `<g class="pill count${short ? " short" : ""}"><title>${short ? t(k > 1 ? "Only {0} clues lead here: the Three Clue Rule asks for {1}." : "Only {0} clue leads here: the Three Clue Rule asks for {1}.", k, sc.RULE) : t(k > 1 ? "{0} clues lead here" : "{0} clue leads here", k)}</title><rect x="${x + NW / 2 - cw - 6}" y="${y + NH / 2 - 9}" width="${cw}" height="18" rx="9"/><text x="${x + NW / 2 - 6 - cw / 2}" y="${y + NH / 2 + 4}" text-anchor="middle">${countText}</text></g>` : "";
-      const sub = ghost.has(id) && lines.length === 1 ? `<text class="sub" x="${x}" y="${y + 18}" text-anchor="middle">${esc(short2(nameOf(get(n.parent)), 30))}</text>` : "";
-      const ty = y + 5 - (lines.length - 1) * 8 - (sub ? 6 : 0);
-      return `<g class="${cls}" data-scene="${esc(id)}" tabindex="0" role="button" aria-label="${esc(nameOf(n))}"><title>${esc(nameOf(n))}${ghost.has(id) ? ` — ${esc(nameOf(get(n.parent)))}` : ""}</title>
-        <rect x="${x - NW / 2}" y="${y - NH / 2}" width="${NW}" height="${NH}" rx="10"/>
-        ${lines.map((l, i) => `<text x="${x}" y="${ty + i * 16}" text-anchor="middle">${i === 0 && seen && reached(id) ? "✓ " : ""}${esc(l)}</text>`).join("")}${sub}${pills}${count}</g>`;
-    });
-    return `<svg class="sc-svg" width="${L.width}" height="${L.height}" viewBox="0 0 ${L.width} ${L.height}">
-      <defs><marker id="sc-arrow" class="sc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs>
-      ${bands}${edges.join("")}${nodes.join("")}</svg>`;
-  }
-  const short2 = (t, n) => short(t, n);
-
-  // the quests, nested, with their scene counts and the scenes short of clues
-  function questPane() {
-    const sc = W.sc;
-    const nodesIn = (qid) => { const t = new Set(sc.questTree(qid)); return sc.nodes.filter((n) => t.has(n.parent)); };
-    const li = (q) => {
-      const ns = nodesIn(q.id), warn = ns.filter(sc.short).length;
-      const subs = sc.subQuests.get(q.id) || [];
-      return `<li><button class="sc-q${SC.quest === q.id ? " on" : ""}" data-quest="${esc(q.id)}"><span class="sc-q-name">${esc(nameOf(q))}</span>
-        ${warn ? `<span class="st warn" title="${t(warn > 1 ? "{0} scenes with fewer than {1} clues" : "{0} scene with fewer than {1} clues", warn, sc.RULE)}">⚠ ${warn}</span>` : ""}<span class="count">${ns.length}</span></button>
-        ${subs.length ? `<ul>${subs.map(li).join("")}</ul>` : ""}</li>`;
-    };
-    const warnAll = sc.nodes.filter(sc.short).length;
-    const orphans = sc.clues.filter((c) => c.leads_to?.length && !sc.clueNode.get(c.id)?.node);
-    const seen = scSeen();
-    return `<h2>${t("Scenario")}</h2>
-      <button class="sc-q${SC.quest ? "" : " on"}" data-quest=""><span class="sc-q-name">${t("All quests")}</span>${warnAll ? `<span class="st warn">⚠ ${warnAll}</span>` : ""}<span class="count">${sc.nodes.length}</span></button>
-      <ul class="sc-tree">${sc.topQuests.map(li).join("")}</ul>
-      ${orphans.length ? `<h3>${t("Clues without a scene")}</h3><p class="detail-hint">${t("They lead to a scene, but it is not known in which scene they are found: give them a <code>node</code>.")}</p>
-        <ul class="backlinks">${orphans.map((c) => `<li>${goTarget(c.id)} → ${(c.leads_to || []).map((t) => nodeLink(t)).join(", ")}</li>`).join("")}</ul>` : ""}
-      <h3>${t("Legend")}</h3>
-      <ul class="sc-key">
-        <li><span class="pill-demo start">${t("▶ start")}</span><span class="pill-demo end">${t("■ end")}</span> ${t("of the quest")}</li>
-        <li><span class="pill-demo proactive">${t("⚡ proactive")}</span> ${t("comes to the players, no clue needed")}</li>
-        <li><span class="pill-demo">${t("{0} clues", 3)}</span> ${t("lead to the scene")}</li>
-        <li><span class="pill-demo short">⚠ 1/3</span> ${t("fewer than three clues")}</li>
-        <li><span class="edge-demo"></span> ${t("clue(s) from one scene to another")}</li>
-        <li><span class="node-demo ghost"></span> ${t("scene of another quest")}</li>
-        ${seen ? `<li><span class="node-demo reached">✓</span> ${t("scene reached")}</li><li><span class="edge-demo unfound"></span> ${t("clue not found yet")}</li>` : ""}
-      </ul>
-      ${PLAY.game || OPT.gameToggle === false ? "" : `<p class="map-hint">${t("Turn on game mode to track scenes reached and clues found.")}</p>`}`;
-  }
-
-  // a clue in a list: what it is, where it is found or where it leads; opens to its card
-  function clueRow(c, lead) {
-    const loc = locationOf(c.id);
-    const found = scSeen() && clueFound(c);
-    return `<details class="acc t-clue${found ? " found" : ""}"><summary>${typeIcon("clue")}<span class="acc-name">${found ? "✓ " : ""}${esc(nameOf(c))}</span><span class="acc-lead">${lead}</span></summary>
-      ${renderObject(c)}${loc ? `<div class="acc-where">${t("where:")} ${goTarget(c.id)}${loc !== c.parent ? ` <span class="kv">(${esc(nameOf(get(loc)))})</span>` : ""}</div>` : ""}</details>`;
-  }
-
-  function nodeCard(n) {
-    const sc = W.sc;
-    const into = sc.incoming(n.id), here = sc.cluesIn.get(n.id) || [];
-    const short = sc.short(n);
-    const fromOf = (c) => sc.clueNode.get(c.id)?.node;
-    const chips = [n.start ? `<span class="chip k-start">${t("▶ quest start")}</span>` : "", n.end ? `<span class="chip k-end">${t("■ quest end")}</span>` : "",
-      n.proactive ? `<span class="chip k-proactive">${t("⚡ proactive")}</span>` : "", visibilityChips(n)].join("");
-    const extra = kids(n.id).filter((o) => o.type !== "clue");
-    return `<div class="sc-card">
-      <div class="sc-crumb">${t("Scene")} · ${questLink(n.parent)}</div>
-      <h2>${esc(nameOf(n))}</h2>
-      <div class="chips">${chips}${flagBoxes([{ key: `${n.id}:reached`, label: t("reached") }])}</div>
-      ${md(n.description)}
-      ${n.notes ? `<div class="notes">${md(n.notes)}</div>` : ""}
-      ${n.locations?.length ? `<h3>${t("Locations")}</h3><div class="children">${n.locations.map((l) => get(l) ? `<button class="child" data-go="${esc(l)}">${esc(nameOf(get(l)))}<span class="where">${esc(ancestors(l).slice(1).map(nameOf).join(" › "))}</span></button>` : "").join("")}</div>` : ""}
-      <h3>${t("Clues leading here")} <span class="count${short ? " short" : ""}">${into.length}</span></h3>
-      ${short ? `<p class="sc-warn">⚠ ${t("The Three Clue Rule asks for {0}: players will miss some clues, misread others and ignore the rest.", sc.RULE)}</p>` : ""}
-      ${!into.length && sc.exempt(n) ? `<p class="detail-hint">${t(n.start ? "Quest start: it needs no clue." : "Proactive scene: it needs no clue.")}</p>` : ""}
-      ${into.map((c) => clueRow(c, fromOf(c) ? t("from {0}", esc(nameOf(get(fromOf(c))))) : "")).join("")}
-      ${here.length ? `<h3>${t("Clues found here")}</h3>${here.map((c) => clueRow(c, c.leads_to?.length ? `→ ${c.leads_to.map((t) => esc(nameOf(get(t)))).join(", ")}` : "")).join("")}` : ""}
-      ${extra.length ? `<h3>${t("Also in the scene")}</h3><div class="objects">${sortObjects(extra).map(renderObject).join("")}</div>` : ""}
-    </div>`;
-  }
-
-  function questCard(q) {
-    const sc = W.sc;
-    const tree = new Set(q ? sc.questTree(q.id) : sc.quests.map((x) => x.id));
-    const ns = sc.nodes.filter((n) => tree.has(n.parent));
-    const list = (arr) => `<ul class="backlinks">${arr.map((n) => `<li>${nodeLink(n.id)}${q && n.parent !== q.id ? ` <span class="kv">(${esc(nameOf(get(n.parent)))})</span>` : ""}</li>`).join("")}</ul>`;
-    const starts = ns.filter((n) => n.start), ends = ns.filter((n) => n.end), shorts = ns.filter(sc.short);
-    return `<div class="sc-card">
-      ${q ? `<div class="sc-crumb">${t("Quest")}${q.parent ? ` · ${t("within")} ${questLink(q.parent)}` : ""}</div><h2>${esc(nameOf(q))}</h2>${md(q.description)}${q.notes ? `<div class="notes">${md(q.notes)}</div>` : ""}`
-        : `<h2>${t("All quests")}</h2><p class="detail-hint">${t(sc.quests.length > 1 ? "{0} quests" : "{0} quest", sc.quests.length)}, ${t(ns.length > 1 ? "{0} scenes" : "{0} scene", ns.length)}, ${t("{0} clues that lead to a scene.", sc.clues.filter((c) => c.leads_to?.length).length)}</p>`}
-      ${q && sc.subQuests.get(q.id)?.length ? `<h3>${t("Sub-quests")}</h3><ul class="backlinks">${sc.subQuests.get(q.id).map((s) => `<li>${questLink(s.id)}</li>`).join("")}</ul>` : ""}
-      ${starts.length ? `<h3>${t("Starts")}</h3>${list(starts)}` : ""}
-      ${ends.length ? `<h3>${t("Ends")}</h3>${list(ends)}` : ""}
-      ${shorts.length ? `<h3>${t("Fewer than three clues")}</h3>${list(shorts)}` : ""}
-      <p class="detail-hint">${t("Click a scene to open its card, an arrow to see its clues.")}</p>
-    </div>`;
-  }
-
-  function edgeCard(key) {
-    const [from, to] = key.split(">");
-    const e = scenarioGraph(SC.quest).edges.find((x) => x.key === key);
-    if (!e) return "";
-    return `<div class="sc-card">
-      <div class="sc-crumb">${t(e.clues.length > 1 ? "Clues" : "Clue")}</div>
-      <h2>${nodeLink(from)} → ${nodeLink(to)}</h2>
-      ${e.clues.map((c) => clueRow(c, "")).join("")}
-    </div>`;
-  }
-
-  function scDetail() {
-    const box = byId("sc-detail");
-    box.innerHTML = SC.edge ? edgeCard(SC.edge) : SC.node && get(SC.node)?.type === "node" ? nodeCard(get(SC.node)) : questCard(SC.quest ? get(SC.quest) : null);
-    box.querySelectorAll("ol.seq").forEach(markNext);
-  }
-
-  // keep: redraw the graph and the quests without moving the scroll or the card
-  function renderScenario(questId, nodeId, keep) {
-    setMode("scenario");
-    if (questId && get(questId)?.type !== "quest") questId = "";
-    SC.quest = questId || "";
-    if (!keep) { SC.node = nodeId && get(nodeId)?.type === "node" ? nodeId : null; SC.edge = null; }
-    setTitle(`${SC.node ? nameOf(get(SC.node)) : SC.quest ? nameOf(get(SC.quest)) : t("Scenario")} — OpenWorld Viewer`);
-    const graph = byId("sc-graph");
-    const sl = graph.scrollLeft, st = graph.scrollTop, qs = byId("sc-quests").scrollTop;
-    byId("sc-quests").innerHTML = questPane();
-    graph.innerHTML = scenarioSvg(SC.quest);
-    applyZoom();
-    if (keep) { graph.scrollLeft = sl; graph.scrollTop = st; byId("sc-quests").scrollTop = qs; return; }
-    scDetail();
-    byId("sc-detail").scrollTop = 0;
-    const el = SC.node && graph.querySelector(`[data-scene="${CSS.escape(SC.node)}"]`);
-    if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" }); else { graph.scrollLeft = 0; graph.scrollTop = 0; }
-  }
-
-  // the graph at its natural size times SC.zoom; 0 fits it in the pane
-  function applyZoom(step) {
-    const svg = ROOT.querySelector("#sc-graph .sc-svg"), graph = byId("sc-graph");
-    if (!svg) return;
-    const [, , w, h] = svg.getAttribute("viewBox").split(" ").map(Number);
-    const fit = Math.min(1, (graph.clientWidth - 16) / w, (graph.clientHeight - 16) / h);
-    if (step === 0) SC.zoom = fit;
-    else if (step) SC.zoom = Math.min(2, Math.max(Math.min(fit, 0.25), SC.zoom * (step > 0 ? 1.25 : 0.8)));
-    svg.setAttribute("width", w * SC.zoom);
-    svg.setAttribute("height", h * SC.zoom);
-  }
-
-  function selectEdge(key) {
-    SC.edge = SC.edge === key ? null : key;
-    ROOT.querySelectorAll("#sc-graph .sc-edge").forEach((e) => e.classList.toggle("selected", e.dataset.edge === SC.edge));
-    scDetail();
-    byId("sc-detail").scrollTop = 0;
-  }
-
-  // on the map: the scenes that take place in this location
-  function scenesHere(locId) {
-    const ns = W.sc.nodesAt.get(locId) || [];
-    if (!ns.length) return "";
-    return `<div class="scenes-here"><span class="kv">${t(ns.length > 1 ? "Scenes:" : "Scene:")}</span> ${ns.map((n) =>
-      `<button class="scene-chip${scSeen() && reached(n.id) ? " reached" : ""}" data-scene="${esc(n.id)}" title="${esc(nameOf(get(n.parent)))}">${scSeen() && reached(n.id) ? "✓ " : ""}${esc(nameOf(n))}</button>`).join("")}</div>`;
-  }
-
-
   // ---------- loading ----------
 
   // the tree of places (the Places menu): each place, its places inside, folded but for the way to here
@@ -2042,7 +1708,6 @@ export function mount(element, options = {}) {
     W = w;
     loadPlay();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
-    LAST.map = ""; LAST.scenario = `#${SC_PREFIX}`;
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template);
     byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
     byId("jump-list").innerHTML = locs
@@ -2076,16 +1741,6 @@ export function mount(element, options = {}) {
       redrawPlans();
       return route();
     }
-    const md_ = ev.target.closest("[data-mode]");
-    if (md_ && W) { location.hash = md_.dataset.mode === "scenario" ? LAST.scenario : LAST.map || "#"; return; }
-    const sq = ev.target.closest("[data-quest]");
-    if (sq && W) { ev.preventDefault(); location.hash = scHash(sq.dataset.quest, null); return; }
-    const sn = ev.target.closest("[data-scene]");
-    if (sn && W) { ev.preventDefault(); return goScene(sn.dataset.scene); }
-    const zb = ev.target.closest("[data-zoom]");
-    if (zb && W) return applyZoom(Number(zb.dataset.zoom));
-    const se = ev.target.closest("[data-edge]");
-    if (se && W) return selectEdge(se.dataset.edge);
     const mk = ev.target.closest(".mk[data-mark]");
     if (mk) return openItem(mk.dataset.mark, true);
     const it = ev.target.closest(".item-toggle");
@@ -2157,15 +1812,12 @@ export function mount(element, options = {}) {
     refreshFlags();
     // finding a hidden side, or the event that reveals it, changes how its passage is drawn
     if (/:(a|b):found$|:done$/.test(box.dataset.flag)) redrawPlans();
-    if (ROOT.dataset.view === "scenario") renderScenario(SC.quest, SC.node, true);
   });
   on(document, "keydown", (ev) => {
     if (!W || ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     // only when the page is about the viewer: nothing outside it has the focus
     if (ev.target !== document.body && !ROOT.contains(ev.target)) return;
-    if (ev.key === "Enter" && ev.target.closest("[data-scene]")) goScene(ev.target.closest("[data-scene]").dataset.scene);
-    else if (ROOT.dataset.view === "scenario") return;
-    else if (ev.key === "+" || ev.key === "=") zoomBy(1.25);
+    if (ev.key === "+" || ev.key === "=") zoomBy(1.25);
     else if (ev.key === "-" || ev.key === "_") zoomBy(0.8);
     else if (ev.key === "[") turn(1);
     else if (ev.key === "]") turn(-1);

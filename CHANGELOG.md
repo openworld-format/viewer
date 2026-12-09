@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 — 2026-12-09
+
+- **OpenWorld Format 0.7: no more scenario.** The Scenario view (quests, scenes, the Three Clue Rule) is gone, with `scenario.js` and the `openworld-viewer/scenario` export. A world of an earlier version that has quests and scenes still opens: they and what sits in them are left out. Clues are shown with what they point to.
+
 ## 0.5.0 — 2026-12-09
 
 - **OpenWorld Format 0.6.** Stairs, ladders, trapdoors, dumbwaiters, lifts and shafts going up or down are drawn in the floor, even on cells against a wall, with their icon on their cells. Worlds of earlier versions are drawn as before.
