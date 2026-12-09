@@ -110,7 +110,7 @@ Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts o
 
 ## Also exported
 
-`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8), for tools and linters that should read worlds exactly as the viewer does. It is also available alone: `import "openworld-viewer/shape"` defines `globalThis.DMShape`. `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
+`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8), for tools and linters that should read worlds exactly as the viewer does. It comes from [openworld-core](https://github.com/gavrilo-bozovic/openworld-core), which also gives it alone: `import "openworld-core/shape"` defines `globalThis.DMShape` (`openworld-viewer/shape` still works). `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
 
 ## Develop
 

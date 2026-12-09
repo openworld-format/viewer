@@ -7,7 +7,7 @@
 // The host page owns the world and the play state (SPEC.md Appendix A): the viewer reads the
 // state it is given and reports every change through onChange. Without onChange it keeps the
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
-import "./shape.js";
+import "openworld-core/shape";
 import { LOCALES } from "./locales.js";
 
 const DMShape = globalThis.DMShape;

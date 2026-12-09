@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — 2026-12-09
+
+- **The floor plan geometry comes from [openworld-core](https://github.com/gavrilo-bozovic/openworld-core)**, now a dependency. Nothing changes on screen. `openworld-viewer/shape` still works but only imports `openworld-core/shape`, so it is a module now, not a classic script: load `openworld-core`'s `shape.js` for that.
+
 ## 0.6.0 — 2026-12-09
 
 - **OpenWorld Format 0.7: no more scenario.** The Scenario view (quests, scenes, the Three Clue Rule) is gone, with `scenario.js` and the `openworld-viewer/scenario` export. A world of an earlier version that has quests and scenes still opens: they and what sits in them are left out. Clues are shown with what they point to.
