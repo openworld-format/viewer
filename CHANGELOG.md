@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 — 2026-12-09
+
+- **OpenWorld Format 0.6.** Stairs, ladders, trapdoors, dumbwaiters, lifts and shafts going up or down are drawn in the floor, even on cells against a wall, with their icon on their cells. Worlds of earlier versions are drawn as before.
+
 ## 0.4.1 — 2026-12-08
 
 - **A door in a corner** is drawn on the one wall its direction names, with its exit icon there. It used to be drawn on neither wall, its icon in the middle of the cell.

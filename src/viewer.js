@@ -92,6 +92,8 @@ const RARITIES = {
   common: "common", uncommon: "uncommon", rare: "rare", "very-rare": "very rare", legendary: "legendary", artifact: "artifact",
 };
 const ATTITUDES = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };
+// passages that are in the floor or ceiling when they go up or down (§8.7, from 0.6)
+const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
 // what can sit on a passage and be marked on its exit icon
 const PASSAGE_MARKS = {
   trap: "Trap in the passage", mob: "Creatures in the passage", loot: "Loot in the passage",
@@ -876,6 +878,8 @@ export function mount(element, options = {}) {
   function doorEdge(room, p) {
     const end = p.a === room.id ? "a" : "b";
     const sh = shapeOf(room), up = W.inherit(room.id, "orientation")?.up;
+    // from 0.6, stairs and the like going up or down are in the floor, even against a wall (§8.7)
+    if (versionAtLeast("0.6") && FLOOR_NATURES.has(p.nature) && ["up", "down"].includes(p[`side_${end}`]?.direction)) return null;
     const r = DMShape.derive(sh, room.legend, p.id, up, acrossOf(W.byId, p, end));
     if (r.gridDir || r.reason !== "ambiguous") return r.gridDir;
     // a corner: the wall its written direction names (§9.3), not both
