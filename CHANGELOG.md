@@ -1,8 +1,12 @@
 # Changelog
 
+## 0.6.2 — 2026-12-09
+
+- **The repository moved** to the [openworld-format](https://github.com/openworld-format) organisation on GitHub. The old address redirects. Nothing else changes.
+
 ## 0.6.1 — 2026-12-09
 
-- **The floor plan geometry comes from [openworld-core](https://github.com/gavrilo-bozovic/openworld-core)**, now a dependency. Nothing changes on screen. `openworld-viewer/shape` still works but only imports `openworld-core/shape`, so it is a module now, not a classic script: load `openworld-core`'s `shape.js` for that.
+- **The floor plan geometry comes from [openworld-core](https://github.com/openworld-format/core)**, now a dependency. Nothing changes on screen. `openworld-viewer/shape` still works but only imports `openworld-core/shape`, so it is a module now, not a classic script: load `openworld-core`'s `shape.js` for that.
 
 ## 0.6.0 — 2026-12-09
 

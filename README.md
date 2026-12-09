@@ -19,7 +19,7 @@ Like any script: one JavaScript file and one stylesheet.
 <script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.4/dist/openworld-viewer.min.js"></script>
 ```
 
-The same files are attached to each [GitHub release](https://github.com/gavrilo-bozovic/openworld-viewer/releases), to copy onto your own server. With a bundler:
+The same files are attached to each [GitHub release](https://github.com/openworld-format/viewer/releases), to copy onto your own server. With a bundler:
 
 ```sh
 npm install openworld-viewer
@@ -110,7 +110,7 @@ Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts o
 
 ## Also exported
 
-`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8), for tools and linters that should read worlds exactly as the viewer does. It comes from [openworld-core](https://github.com/gavrilo-bozovic/openworld-core), which also gives it alone: `import "openworld-core/shape"` defines `globalThis.DMShape` (`openworld-viewer/shape` still works). `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
+`OpenWorldViewer.DMShape` (text floor plans, SPEC.md §8), for tools and linters that should read worlds exactly as the viewer does. It comes from [openworld-core](https://github.com/openworld-format/core), which also gives it alone: `import "openworld-core/shape"` defines `globalThis.DMShape` (`openworld-viewer/shape` still works). `OpenWorldViewer.icon(name)` gives the viewer's SVG icons.
 
 ## Develop
 
