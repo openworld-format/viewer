@@ -24,6 +24,7 @@ const fr = {
   "This file is not a valid OpenWorld Format file.": "Ce fichier n’est pas un monde OpenWorld Format valide.",
   "No root location (a location without a parent).": "Aucun lieu racine (un lieu sans parent).",
   // legend
+  Levels: "Niveaux", "Only this level": "Seulement ce niveau", "Hide the rooms of the other levels": "Masquer les pièces des autres niveaux",
   Legend: "Légende", Trap: "Piège", Creatures: "Créatures", Loot: "Butin", Clue: "Indice", Document: "Document",
   NPC: "PNJ", Event: "Événement", Feature: "Élément du décor", "Door, passage": "Porte, passage",
   "in plain sight": "bien visible", "to discover (a roll; DC on hover)": "à découvrir (un jet ; DD au survol)",

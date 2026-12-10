@@ -170,6 +170,7 @@ function template(opts) {
     <article id="room" class="room"></article>
     <aside id="side" class="side" aria-label="${t("Description and notes")}"></aside>
     <div id="plan" class="plan-area"></div>
+    <nav id="levels" class="levels" aria-label="${t("Levels")}" hidden></nav>
     <aside id="detail" class="detail" aria-live="polite" aria-label="${t("Card")}"></aside>
     <details id="legend" class="legend">
       <summary>${t("Legend")}</summary>
@@ -275,7 +276,7 @@ export function mount(element, options = {}) {
   // settles a corner door by the other end's cell, when both rooms are placed on one grid
   function acrossOf(byId, p, end) {
     const here = byId.get(p[end]), there = byId.get(p[end === "a" ? "b" : "a"]);
-    if (!here?.origin || !there?.origin || !there.shape || here.parent !== there.parent) return null;
+    if (!here?.origin || !there?.origin || !there.shape || here.parent !== there.parent || (here.level ?? null) !== (there.level ?? null)) return null;
     return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(there), there.origin, DMShape.glyphFor(there.legend, p.id));
   }
 
@@ -990,10 +991,69 @@ export function mount(element, options = {}) {
     };
   }
 
-  // the other places under the same parent that have a plan and a position: drawn around this one
+  // the other places under the same parent that have a plan and a position, on the same level:
+  // drawn around this one
+  const placedKids = (P) => kids(P).filter((o) => o.type === "location" && !o.template && o.shape && o.origin);
+  const sameLevel = (a, b) => (a.level ?? null) === (b.level ?? null);
   function neighbours(room) {
     if (!room.origin || !room.parent) return [];
-    return kids(room.parent).filter((o) => o.type === "location" && o.id !== room.id && !o.template && o.shape && o.origin);
+    return placedKids(room.parent).filter((o) => o.id !== room.id && sameLevel(o, room));
+  }
+
+  // ---------- levels stacked on one grid (SPEC §8.6, from OWF 0.8) ----------
+  // A place's levels, from the bottom up, when it declares them; the rooms of the other levels are
+  // drawn faded behind the level shown, or not at all with "only this level".
+  const levelsOf = (P) => { const ls = get(P)?.levels; return Array.isArray(ls) && ls.length > 1 ? ls : null; };
+  const LEVEL_VIEW = { only: false, inside: new Map() }; // inside: place id -> the level key shown
+  function otherLevels(room, P = room.parent) {
+    if (!levelsOf(P) || LEVEL_VIEW.only) return [];
+    return placedKids(P).filter((o) => o.id !== room?.id && room && !sameLevel(o, room));
+  }
+  // the level a place holding stacked rooms opens on: the one with a way out of it, else the lowest
+  function startLevel(P) {
+    const ls = levelsOf(P), rooms = placedKids(P);
+    const out = rooms.find((r) => W.passages.some((p) => (p.a === r.id && !isWithin(p.b, P)) || (p.b === r.id && !isWithin(p.a, P))));
+    return out?.level ?? ls[0].key;
+  }
+  // the room of level `key` under room's centre cell, else that level's first room
+  function roomOnLevel(P, key, from) {
+    const rooms = placedKids(P).filter((o) => o.level === key);
+    if (!rooms.length) return null;
+    const sh = from && shapeOf(from);
+    if (sh) {
+      const cells = [];
+      sh.rows.forEach((r, y) => [...r].forEach((g, x) => { if (sh.inside(x, y)) cells.push([x + from.origin.x, y + from.origin.y]); }));
+      const [cx, cy] = cells.length ? cells[Math.floor(cells.length / 2)] : [from.origin.x, from.origin.y];
+      const under = rooms.find((r) => { const rs = shapeOf(r); const [x, y] = [cx - r.origin.x, cy - r.origin.y]; return rs && rs.inside(x, y); });
+      if (under) return under;
+    }
+    return rooms[0];
+  }
+  // the levels control, on a plan of stacked rooms
+  function renderLevels() {
+    const nav = byId("levels");
+    let P = null, current = null;
+    if (SCENE.kind === "plan") { const r = get(SCENE.loc); if (r?.origin && levelsOf(r.parent)) { P = r.parent; current = r.level; } }
+    else if (SCENE.kind === "inside" && levelsOf(SCENE.loc)) { P = SCENE.loc; current = LEVEL_VIEW.inside.get(P) ?? startLevel(P); }
+    if (!P) { nav.hidden = true; nav.innerHTML = ""; return; }
+    nav.hidden = false;
+    nav.dataset.place = P;
+    nav.innerHTML = `<div class="levels-title">${t("Levels")}</div>
+      <ol>${[...levelsOf(P)].reverse().map((l) => `<li><button type="button" data-level="${esc(l.key)}"${l.key === current ? ' aria-current="true"' : ""}>${esc(l.name || l.key)}</button></li>`).join("")}</ol>
+      <label class="levels-only" title="${t("Hide the rooms of the other levels")}"><input type="checkbox" data-level-only${LEVEL_VIEW.only ? " checked" : ""}> ${t("Only this level")}</label>`;
+  }
+  function pickLevel(key) {
+    const P = byId("levels").dataset.place;
+    if (!P) return;
+    if (SCENE.kind === "plan") {
+      const here = get(SCENE.loc);
+      if (here?.level === key) return;
+      const r = roomOnLevel(P, key, here);
+      if (r) go(r.id);
+    } else {
+      LEVEL_VIEW.inside.set(P, key);
+      renderInside(get(P), placedInside(get(P)));
+    }
   }
 
   const SCENE_C = 10;          // svg units per cell
@@ -1020,6 +1080,7 @@ export function mount(element, options = {}) {
     const C = SCENE_C;
     const here = roomGeometry(loc, C);
     const around = neighbours(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
+    const others = otherLevels(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
     const angle = -90 * (PLAY.rot || 0);
     const box = boxOf(here.box);
     const showSeen = PLAY.game || VISITED.size > 0;
@@ -1027,34 +1088,47 @@ export function mount(element, options = {}) {
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${box.cx}" data-cy="${box.cy}">
+        ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
       </g></svg>
       <div class="marks">${around.map(({ r, g }) => farMarks(r, g, loc.parent) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
       <div class="plan-tip" hidden></div>`;
-    setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
+    setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box), ...others.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
+    renderLevels();
   }
 
   // the places inside a place without a plan, when every one of them has a plan and a position:
   // their plans assembled (the vale's sectors, a keep's floors…)
+  // a place with levels shows them, over its own plan if it has one (SPEC §13.6)
   function placedInside(loc) {
+    if (levelsOf(loc.id) && placedKids(loc.id).length) return placedKids(loc.id);
     const rooms = kids(loc.id).filter((o) => o.type === "location" && !o.template);
     return rooms.length && rooms.every((r) => r.shape && r.origin) ? rooms : null;
   }
   function renderInside(loc, rooms) {
-    const parts = rooms.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
-    const full = boxOf(unionOf(parts.map((p) => p.g.box)));
+    // stacked levels: the one shown, the others faded behind it
+    const key = levelsOf(loc.id) ? LEVEL_VIEW.inside.get(loc.id) ?? startLevel(loc.id) : null;
+    const shown = key === null ? rooms : rooms.filter((r) => r.level === key);
+    const parts = shown.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
+    const others = key === null || LEVEL_VIEW.only ? [] : rooms.filter((r) => r.level !== key).map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
+    // its own plan, under every level, at (0, 0) of its grid
+    const base = loc.shape ? roomGeometry({ ...loc, origin: { x: 0, y: 0 } }, SCENE_C) : null;
+    const full = boxOf(unionOf([...parts, ...others, ...(base ? [{ g: base }] : [])].map((p) => p.g.box)));
     const showSeen = PLAY.game || VISITED.size > 0;
     const seen = (r) => [...VISITED].some((v) => isWithin(v, r.id));
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg inside-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
+        ${base ? `<g class="inside-base">${base.body}</g>` : ""}
+        ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${parts.map(({ r, g }) => `<g class="nb${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${label(r, g.centre)}</g>`).join("")}
       </g></svg>
       <div class="marks">${parts.map(({ r, g }) => farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens on the whole of it: the closest view is the farthest
     setScene({ kind: "inside", loc: loc.id, box: full, full, angle: -90 * (PLAY.rot || 0), maxPx: MAX_CELL_PX / SCENE_C });
+    renderLevels();
   }
 
   // a place without a plan: the graph of its level, from the passages, centred on it
@@ -1066,6 +1140,7 @@ export function mount(element, options = {}) {
     if (!d) {
       byId("plan").innerHTML = `<p class="map-empty">${t("No map for this place.")}</p>`;
       Object.assign(SCENE, { kind: null, loc: null, box: null });
+      renderLevels();
       return updateViewButtons();
     }
     // a small level opens on all of it; a large one on the place and the ones next to it
@@ -1077,6 +1152,7 @@ export function mount(element, options = {}) {
       <div class="plan-tip" hidden></div>`;
     // it opens on the place and the ones next to it; zooming out shows the whole level
     setScene({ kind: "graph", loc: loc.id, level: level.id, box: small ? d.box : { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
+    renderLevels();
   }
 
   // after a door opens or closes, or a hidden passage is found: the plan redraws, keeping its view
@@ -1415,8 +1491,8 @@ export function mount(element, options = {}) {
       ? `<h3>${t(planned ? "On the plan" : "Here")}</h3><p class="detail-hint">${t(planned ? "Click a marker to open its card." : "Click a line to open its card.")}</p>${groups(onPlan)}`
       : `<p class="detail-hint">${t(planned ? "Nothing is placed on this plan." : "Nothing here.")}</p>`;
     HL = null;
-    const placed = !planned && placedInside(loc);
-    if (planned) renderScene(loc); else if (placed) renderInside(loc, placed); else renderGraph(loc);
+    const placed = (!planned || levelsOf(loc.id)) && placedInside(loc);
+    if (placed) renderInside(loc, placed); else if (planned) renderScene(loc); else renderGraph(loc);
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -1719,7 +1795,14 @@ export function mount(element, options = {}) {
 
   // ---------- events ----------
 
+  on(ROOT, "change", (ev) => {
+    if (!ev.target.matches("[data-level-only]")) return;
+    LEVEL_VIEW.only = ev.target.checked;
+    redrawPlans();
+  });
   on(ROOT, "click", (ev) => {
+    const lv = ev.target.closest("[data-level]");
+    if (lv) return pickLevel(lv.dataset.level);
     const pz = ev.target.closest("[data-pzoom]");
     if (pz) return zoomBy(Number(pz.dataset.pzoom) > 0 ? 1.25 : 0.8);
     if (ev.target.closest("[data-recentre]")) return recentre();

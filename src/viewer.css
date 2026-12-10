@@ -442,6 +442,10 @@
   .scene-svg .nb.visited .c-wall, .map-svg .room-plan.visited .c-wall { stroke: var(--read); stroke-width: 4.5px; }
   .scene-svg .nb.visited .nb-label { fill: var(--read); }
   .scene-svg .nb:hover { opacity: .75; }
+  /* rooms of the other levels (OWF 0.8): faint, behind the level shown */
+  .scene-svg .nb.other-level { opacity: .14; }
+  .scene-svg .inside-base { opacity: .5; pointer-events: none; }
+  .scene-svg .nb.other-level:hover { opacity: .3; }
   .scene-svg .nb-label { font-size: calc(var(--px) * 13px); font-weight: 600; fill: var(--ink);
     paint-order: stroke; stroke: var(--bg); stroke-width: calc(var(--px) * 4px); }
   .marks { position: absolute; inset: 0; pointer-events: none; }
@@ -482,6 +486,17 @@
   .xi.on-plan.is-hidden .xi-btn { border-color: var(--hidden); color: var(--hidden); }
 
   /* Legend drawer */
+  /* the levels of a place whose rooms are stacked (OWF 0.8), top left of the plan */
+  .levels { position: absolute; z-index: 25; left: calc(max(20%, 230px) + 10px); top: 10px; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 8px rgb(0 0 0 / .12); font-size: 13px; }
+  .levels[hidden] { display: none; }
+  .levels-title { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--quiet); margin: 0 2px 6px; }
+  .levels ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .levels button { width: 100%; text-align: left; font: inherit; color: var(--ink); background: none; border: 1px solid transparent;
+    border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+  .levels button:hover { border-color: var(--line); }
+  .levels button[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-color: var(--accent); }
+  .levels-only { display: flex; align-items: center; gap: 6px; margin: 8px 2px 0; color: var(--quiet); cursor: pointer; white-space: nowrap; }
   .legend { position: absolute; z-index: 25; left: calc(max(20%, 230px) + 10px); bottom: 10px; max-width: 330px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 13px; }
   .legend > summary { cursor: pointer; padding: 6px 12px; font-weight: 600; }
@@ -525,6 +540,10 @@
     .stage.planned { overflow-y: auto; }
     .stage.planned .plan-area { position: relative; left: 0; right: 0; height: 60vh; }
     .legend { left: 10px; }
+    .stage.planned .levels { position: static; margin: 8px 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .stage.planned .levels[hidden] { display: none; }
+    .levels ol { flex-direction: row-reverse; flex-wrap: wrap; }
+    .levels-title, .levels-only { margin: 0; }
   }
 
   /* Pins: places the host page marks (the party…), drawn over the plans and the graph */

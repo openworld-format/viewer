@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-10
+
+Follows [OpenWorld Format 0.8](https://openworld.observer/spec#86-the-parent-chain).
+
+- **Stacked levels.** A place whose rooms are on `levels` shows one level at a time. The other levels are drawn faded behind it, and can be hidden with "Only this level". A panel at the top left of the plan lists the levels from top to bottom: click one to go to the room above or below. A place with levels opens on the level with its way in, over its own plan.
+- Rooms on different levels are never neighbours on the plan, even where they overlap.
+
 ## 0.6.2 — 2026-12-09
 
 - **The repository moved** to the [openworld-format](https://github.com/openworld-format) organisation on GitHub. The old address redirects. Nothing else changes.
