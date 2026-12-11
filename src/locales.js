@@ -57,6 +57,8 @@ const fr = {
   // things
   common: "courant", uncommon: "peu courant", rare: "rare", "very rare": "très rare", legendary: "légendaire", artifact: "artefact",
   friendly: "amical", neutral: "neutre", hostile: "hostile",
+  "Which way?": "Par où ?", "Several passages lead from {0} to {1}.": "Plusieurs passages mènent de {0} à {1}.",
+  "{0} creatures": "{0} créatures", "{0} items": "{0} objets",
   pp: "pp", gp: "po", ep: "pe", sp: "pa", cp: "pc",
   "Clue “{0}”": "Indice « {0} »", "Document “{0}”": "Document « {0} »",
   "{0} DC {1}": "{0} DD {1}", hidden: "caché", "DM only": "MJ seulement",

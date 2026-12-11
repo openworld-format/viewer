@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 — 2026-12-11
+
+For OWF 0.9.
+
+- **Other levels are hidden by default.** Untick "Only this level" to see them faded.
+- **What is around the building.** In a room of a building placed on its parent's plan, the places around the building show, faded and clickable.
+- **Clicking a place on the map enters it.** A building or a hub opens on a room, not an overview: the end of the passage from where you are (a dialog asks which, when several lead there), else its `entry`, else the inner end of one of its entrances, else its first room. A place under another parent is reached through the passage that joins them.
+- **Hover boxes on markers**: a character's name and attitude, where a passage leads, what a group of creatures or a pile of loot holds ("15 creatures"), a few words for the rest.
+- **Sites** (OWF 0.9 `site`): an icon over the place on its parent's map; a site may stand on one cell of a hex map while its own plan has its own grid.
+- Needs openworld-core 0.3.
+
 ## 0.7.1 — 2026-12-11
 
 - **The room you are in has its own colour** on its plan, the same tint as on the map, so it no longer looks like a faded room not yet seen. The legend has it as "where you are".
