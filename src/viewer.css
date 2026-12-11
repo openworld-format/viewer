@@ -418,7 +418,8 @@
 
   .scene-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .scene-svg .c-floor { fill: var(--panel); stroke: var(--line); stroke-width: calc(var(--px) * .5px); }
-  .scene-svg .here-room .c-floor { fill: var(--bg); }
+  /* the room you are in: its own colour, as on the map (never the faded look of a room not yet seen) */
+  .scene-svg .here-room .c-floor { fill: var(--accent-soft); }
   .scene-svg .c-solid { fill: color-mix(in srgb, var(--ink) 45%, var(--bg)); }
   .scene-svg .c-wall, .map-svg .c-wall { fill: none; stroke: var(--ink); stroke-width: 3px; stroke-linecap: square; vector-effect: non-scaling-stroke; }
   .scene-svg .c-door, .map-svg .c-door { fill: none; stroke: var(--c-passage); stroke-width: 3px; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
@@ -518,6 +519,7 @@
   .map-key .sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); }
   .map-key .sw.visited { background: var(--read-soft); border: 2px solid var(--read); color: var(--read); font-size: 9px; font-weight: 700; display: inline-grid; place-items: center; }
   .map-hint { margin-left: auto; font-style: italic; }
+  .here-demo { display: inline-block; width: 18px; height: 14px; border: 2px solid var(--ink); background: var(--accent-soft); border-radius: 3px; flex: none; }
   .vis-demo { display: inline-grid; place-items: center; width: 18px; height: 14px; border: 2px solid var(--read); background: var(--read-soft); color: var(--read); font-size: 10px; font-weight: 700; border-radius: 3px; flex: none; }
   .xi-demo .icon { width: 13px; height: 13px; }
   .map-key .sw.unvisited { background: var(--panel); opacity: .5; }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — 2026-12-11
+
+- **The room you are in has its own colour** on its plan, the same tint as on the map, so it no longer looks like a faded room not yet seen. The legend has it as "where you are".
+
 ## 0.7.0 — 2026-12-10
 
 Follows [OpenWorld Format 0.8](https://openworld.observer/spec#86-the-parent-chain).

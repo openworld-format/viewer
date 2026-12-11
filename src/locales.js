@@ -33,6 +33,7 @@ const fr = {
   "passage hidden on this side": "passage caché de ce côté",
   "stairs, ladder, dumbwaiter, trapdoor": "escalier, échelle, monte-charge, trappe",
   "in, out": "entrée, sortie", wall: "mur", door: "porte",
+  "where you are": "là où tu es",
   "place visited (game mode)": "lieu visité (mode jeu)",
   "marked by the page (the party…)": "repère (le groupe…)",
   "1 hex = {0} {1}": "1 hexagone = {0} {1}", "1 square = {0} {1}": "1 case = {0} {1}",

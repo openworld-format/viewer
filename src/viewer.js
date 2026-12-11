@@ -195,6 +195,7 @@ function template(opts) {
           <li><span class="xi-demo" data-icon="stairs-up"></span><span class="xi-demo" data-icon="ladder"></span><span class="xi-demo" data-icon="lift-up"></span><span class="xi-demo" data-icon="trapdoor-down"></span> ${t("stairs, ladder, dumbwaiter, trapdoor")}</li>
           <li><span class="xi-demo" data-icon="door"></span> ${t("in, out")}</li>
           <li><span class="wall-demo"></span> ${t("wall")} <span class="door-demo"></span> ${t("door")}</li>
+          <li><span class="here-demo"></span> ${t("where you are")}</li>
           <li><span class="vis-demo">✓</span> ${t("place visited (game mode)")}</li>
           ${opts.pins ? `<li><span class="pin-demo">${icon("pin")}</span> ${t("marked by the page (the party…)")}</li>` : ""}
         </ul>
