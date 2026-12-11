@@ -50,8 +50,7 @@ jobs:
           if [ "$(npm view "openworld-viewer@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "openworld-viewer@$VERSION is already on npm: not publishing it again."
           else
-            # --provenance=false: 0.7.1 only, while Sigstore's transparency log was failing (2026-12-11); remove afterwards
-            npm publish --access public --provenance=false
+            npm publish --access public
           fi
 
       - name: Create the GitHub release
