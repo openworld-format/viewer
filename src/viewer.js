@@ -474,7 +474,7 @@ export function mount(element, options = {}) {
   };
   let PLAY = freshPlay();
   let VISITED = new Set();
-  let HERE = null;
+  let HERE = null, CAME_FROM = null; // where the party is, and where it was before
   const storageKey = () => (OPT.onChange || OPT.storageKey === false ? null : OPT.storageKey || `openworld-viewer:play:${W.info.title || "world"}`);
   function loadPlay() {
     let saved = OPT.state;
@@ -1102,20 +1102,23 @@ export function mount(element, options = {}) {
   }
 
   const SCENE_C = 10;          // svg units per cell
-  const MAX_CELL_PX = 40;      // a small room is never enlarged past this
+  const MAX_CELL_PX = 40;      // a small room never opens larger than this
+  const MAX_MAP_CELL_PX = 80;  // nor do the places inside a place, which open filling the plan area
+  const ZOOM_CELL_PX = 120;    // the closest zoom of a plan
   const FAR_MIN_PX = 16;       // below this cell size, the other rooms' markers are hidden
   // what the plan area shows: a floor plan ("plan") or the graph of the level ("graph").
-  // box: the view a place opens with (also the closest zoom); full: everything drawn (the farthest
-  // zoom); zoom: 1 at the opening view, less when zoomed out; pan: the view's shift, in plan units
-  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], scale: 0 };
+  // box: the view a place opens with; full: everything drawn (the farthest zoom); fill: it opens
+  // filling the plan area, not showing all of the box; focus: the point it opens on (else the middle);
+  // zoom: 1 at the opening view; pan: the view's shift, in plan units; home: not moved by hand yet
+  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0 };
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
   // a new view: another place opens centred on it, at its opening zoom; the same place keeps its view
   function setScene(s) {
     const same = SCENE.loc === s.loc && SCENE.kind === s.kind;
-    Object.assign(SCENE, { level: null, maxPx: Infinity }, s);
-    if (!same) { SCENE.zoom = 1; SCENE.pan = [0, 0]; }
+    Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null }, s);
+    if (!same) { SCENE.zoom = 1; SCENE.home = true; }
     fitScene();
   }
 
@@ -1173,8 +1176,9 @@ export function mount(element, options = {}) {
       </g></svg>
       <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
       <div class="plan-tip" hidden></div>`;
-    // it opens on the whole of it: the closest view is the farthest
-    setScene({ kind: "inside", loc: loc.id, box: full, full, angle: -90 * (PLAY.rot || 0), maxPx: MAX_CELL_PX / SCENE_C });
+    // it opens filling the plan area, on the place the party comes from; zooming out shows all of it
+    const from = CAME_FROM && parts.find(({ r }) => isWithin(CAME_FROM, r.id));
+    setScene({ kind: "inside", loc: loc.id, box: full, full, fill: true, focus: from ? from.g.centre : null, angle: -90 * (PLAY.rot || 0), maxPx: MAX_MAP_CELL_PX / SCENE_C });
     renderLevels();
   }
 
@@ -1316,15 +1320,29 @@ export function mount(element, options = {}) {
     tip.style.top = `${Math.max(4, Math.min(y + 12, area.height - tip.offsetHeight - 4))}px`;
   }
 
-  // the scale of the opening view, and the smallest zoom: when everything drawn fits
+  // the scale of the opening view, and the zooms allowed: from everything drawn in view, to cells of
+  // ZOOM_CELL_PX on a plan (the graph opens at its closest)
   function sceneScales(r) {
     const [, , rw, rh] = fitBox(SCENE.box, SCENE.angle);
-    const base = Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, SCENE.maxPx);
+    const base = SCENE.fill
+      ? Math.min(Math.max((r.width * 0.94) / rw, (r.height * 0.94) / rh), SCENE.maxPx)
+      : Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, SCENE.maxPx);
     const [, , fw, fh] = fitBox(SCENE.full || SCENE.box, SCENE.angle);
     const all = Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh);
-    // a map whose cells open small may be zoomed in until they reach the usual size
-    const max = SCENE.kind === "inside" && Number.isFinite(SCENE.maxPx) ? Math.max(1, SCENE.maxPx / base) : 1;
+    const max = SCENE.kind === "graph" ? 1 : Math.max(1, ZOOM_CELL_PX / SCENE_C / base);
     return { base, min: Math.min(1, all / base), max };
+  }
+  // a pan kept where the view has no empty space it could avoid: none at all when everything fits
+  function clampPan([x, y], r, scale) {
+    const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
+    const lx = Math.max(0, w / 0.94 - r.width / scale) / 2, ly = Math.max(0, h / 0.94 - r.height / scale) / 2;
+    return [Math.max(-lx, Math.min(lx, x)), Math.max(-ly, Math.min(ly, y))];
+  }
+  // where the view opens, at this scale: on the focus as it is turned, else on the middle
+  function homePan(r, scale) {
+    if (!SCENE.focus) return [0, 0];
+    const a = (SCENE.angle * Math.PI) / 180, x = SCENE.focus[0] - SCENE.box.cx, y = SCENE.focus[1] - SCENE.box.cy;
+    return clampPan([x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)], r, scale);
   }
   // names that would overlap on screen: the later ones are hidden (they show on hover)
   function declutter() {
@@ -1347,6 +1365,7 @@ export function mount(element, options = {}) {
     const { base, min, max } = sceneScales(r);
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom));
     const scale = (SCENE.scale = base * SCENE.zoom);
+    if (SCENE.home) SCENE.pan = homePan(r, scale);
     const w = r.width / scale, h = r.height / scale;
     const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
     svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
@@ -1368,27 +1387,48 @@ export function mount(element, options = {}) {
       const s0 = base * SCENE.zoom, s1 = base * z;
       const dx = at.x - (r.left + r.width / 2), dy = at.y - (r.top + r.height / 2);
       SCENE.pan = [SCENE.pan[0] + dx / s0 - dx / s1, SCENE.pan[1] + dy / s0 - dy / s1];
+      SCENE.home = false;
     }
+    // zooming out of a map brings all of it into view
+    if (SCENE.fill && f < 1) SCENE.pan = clampPan(SCENE.pan, r, base * z);
     SCENE.zoom = z;
     fitScene();
   }
-  function recentre() { SCENE.pan = [0, 0]; fitScene(); }
+  function recentre() { SCENE.home = true; fitScene(); }
 
   function updateViewButtons(min = 1, max = 1) {
     const live = !!SCENE.box && !!ROOT.querySelector("#plan .scene-svg");
     const set = (sel, off) => ROOT.querySelectorAll(sel).forEach((b) => (b.disabled = off));
     set('[data-pzoom="1"]', !live || SCENE.zoom >= max - 1e-6);
     set('[data-pzoom="-1"]', !live || SCENE.zoom <= min + 1e-6);
-    set("[data-recentre]", !live || (Math.abs(SCENE.pan[0]) < 1e-6 && Math.abs(SCENE.pan[1]) < 1e-6));
+    set("[data-recentre]", !live || SCENE.home);
   }
 
-  // dragging the plan moves the view; a drag is not a click
-  let DRAG = null, NO_CLICK = false;
+  // dragging the plan moves the view; a drag is not a click. Two fingers zoom, and move it too
+  let DRAG = null, PINCH = null, NO_CLICK = false;
+  const FINGERS = new Map(); // touches on the plan: pointerId -> [x, y]
+  const pinchOf = () => { const [[ax, ay], [bx, by]] = [...FINGERS.values()]; return { x: (ax + bx) / 2, y: (ay + by) / 2, d: Math.max(1, Math.hypot(ax - bx, ay - by)) }; };
   function dragStart(ev) {
+    if (ev.pointerType === "touch" && SCENE.box && ev.target.closest("#plan")) {
+      FINGERS.set(ev.pointerId, [ev.clientX, ev.clientY]);
+      if (FINGERS.size === 2) { DRAG = null; PINCH = pinchOf(); byId("plan").classList.add("panning"); return; }
+      if (FINGERS.size > 2) return;
+    }
     if (ev.button !== 0 || !SCENE.box || !ev.target.closest("#plan") || ev.target.closest(".plan-tip")) return;
     DRAG = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pan: [...SCENE.pan], moved: false };
   }
   function dragMove(ev) {
+    if (FINGERS.has(ev.pointerId)) FINGERS.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (PINCH) {
+      if (!FINGERS.has(ev.pointerId) || FINGERS.size !== 2 || !SCENE.box) return;
+      const now = pinchOf();
+      SCENE.pan = [SCENE.pan[0] - (now.x - PINCH.x) / SCENE.scale, SCENE.pan[1] - (now.y - PINCH.y) / SCENE.scale];
+      SCENE.home = false;
+      fitScene();
+      zoomBy(now.d / PINCH.d, now);
+      PINCH = now;
+      return;
+    }
     if (!DRAG || ev.pointerId !== DRAG.id) return;
     const dx = ev.clientX - DRAG.x, dy = ev.clientY - DRAG.y;
     if (!DRAG.moved) {
@@ -1398,9 +1438,16 @@ export function mount(element, options = {}) {
       showTip(ev);
     }
     SCENE.pan = [DRAG.pan[0] - dx / SCENE.scale, DRAG.pan[1] - dy / SCENE.scale];
+    SCENE.home = false;
     fitScene();
   }
   function dragEnd(ev) {
+    FINGERS.delete(ev.pointerId);
+    if (PINCH && FINGERS.size < 2) {
+      PINCH = null;
+      NO_CLICK = true; setTimeout(() => (NO_CLICK = false), 0);
+      byId("plan").classList.remove("panning");
+    }
     if (!DRAG || ev.pointerId !== DRAG.id) return;
     if (DRAG.moved) { NO_CLICK = true; setTimeout(() => (NO_CLICK = false), 0); }
     byId("plan").classList.remove("panning");
@@ -1505,6 +1552,7 @@ export function mount(element, options = {}) {
   function render(locId, focusId) {
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
+    if (HERE !== locId) CAME_FROM = HERE;
     HERE = locId;
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }

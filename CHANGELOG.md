@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 — 2026-12-13
+
+- **Plans zoom in.** Every plan and map zooms in to 120 pixels per cell, with the buttons, the wheel or a pinch, on any size of window. Until now a room did not zoom past the view it opened with, and a map stopped at 40 pixels per cell.
+- **Maps fill the plan area.** A place showing the places inside it opens filling the plan area, on the place you come from, else on its middle. Zoom out to see all of it.
+- **Pinching on a touch screen** zooms the plan; it only worked on a trackpad.
+
 ## 0.8.0 — 2026-12-11
 
 For OWF 0.9.
