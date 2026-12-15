@@ -21,6 +21,8 @@
     --c-npc: #2b6cb0; --c-event: #b83280; --c-fixture: #5a6474; --c-passage: #0f766e;
     --c-door: #8a5a2b; --c-secret: color-mix(in srgb, #7c3aed 45%, transparent); --c-shallow: #b9dcf5; --c-deep: #3b7dc4; --c-road: #d8c3a0; --c-hatch: color-mix(in srgb, #7a5c3a 70%, transparent);
     --c-encounter-table: #8a5a00; --c-service: #5a6474; --c-document: #8b5e34;
+    --g-grassland: #9cc96f; --g-farmland: #d3cf7a; --g-heath: #a8935e; --g-scrub: #8a9c5c; --g-forest: #4f8a45; --g-hills: #c9b083;
+    --g-mountains: #9a8b7e; --g-marsh: #86a596; --g-desert: #e3cf98; --g-snow: #eef1f4; --g-water: #7fb6de; --g-paved: #bdb8ae; --c-cross: color-mix(in srgb, #3b2f25 80%, transparent);
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -43,6 +45,8 @@
       --c-npc: #7fb4ff; --c-event: #f58ac8; --c-fixture: #a7b1c2; --c-passage: #4fd1c5;
       --c-door: #d9a066; --c-secret: color-mix(in srgb, #b794f4 50%, transparent); --c-shallow: #5b93c4; --c-deep: #1c3f80; --c-road: #6e5a3e; --c-hatch: color-mix(in srgb, #d9b88a 60%, transparent);
       --c-encounter-table: #e6b44f; --c-service: #a7b1c2; --c-document: #e0b088;
+      --g-grassland: #4d7a34; --g-farmland: #75712f; --g-heath: #6b5b36; --g-scrub: #55632f; --g-forest: #2b5a31; --g-hills: #7d6844;
+      --g-mountains: #6b6058; --g-marsh: #48625a; --g-desert: #8c7a4c; --g-snow: #c9ced6; --g-water: #2f6596; --g-paved: #55524d; --c-cross: color-mix(in srgb, #d8c8b0 70%, transparent);
       color-scheme: dark;
     }
   }
@@ -127,6 +131,7 @@
     border: 2px solid var(--accent); background: var(--panel); color: var(--accent);
     font: 600 20px/1 system-ui, sans-serif; cursor: pointer; box-shadow: var(--shadow);
   }
+  .xi-btn > .xm { display: grid; place-items: center; line-height: 1; }
   .xi-btn:hover, .xi:focus-within .xi-btn { background: var(--accent); color: var(--panel); }
   .xi.is-hidden .xi-btn { border-style: dashed; border-color: var(--hidden); color: var(--hidden); }
   .xi.is-hidden .xi-btn:hover { background: var(--hidden); color: var(--panel); }
@@ -434,8 +439,20 @@
   .c-t-deep-water { fill: var(--c-deep); }
   .c-t-difficult { fill: url(#owv-hatch); }
   .c-t-road { fill: var(--c-road); }
+  .c-t-impassable { fill: url(#owv-cross); }
+  /* ground (SPEC §7.6): a wash of colour over the floor */
+  .c-g { stroke: none; pointer-events: none; fill-opacity: .5; }
+  .c-g-grassland { fill: var(--g-grassland); } .c-g-farmland { fill: var(--g-farmland); } .c-g-heath { fill: var(--g-heath); }
+  .c-g-scrub { fill: var(--g-scrub); } .c-g-forest { fill: var(--g-forest); } .c-g-hills { fill: var(--g-hills); }
+  .c-g-mountains { fill: var(--g-mountains); } .c-g-marsh { fill: var(--g-marsh); } .c-g-desert { fill: var(--g-desert); }
+  .c-g-snow { fill: var(--g-snow); } .c-g-water { fill: var(--g-water); } .c-g-paved { fill: var(--g-paved); }
+  /* boundaries between open ground (SPEC §8.3): thin and alike everywhere */
+  .scene-svg .c-bound, .map-svg .c-bound { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .open-nb .nb-dirs { margin-right: 6px; color: var(--accent); font-weight: 600; }
   .hatch-bg { fill: none; }
   .hatch-line { stroke: var(--c-hatch); stroke-width: .9; }
+  .cross-bg { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
+  .cross-line { stroke: var(--c-cross); stroke-width: .7; }
   .scene-svg .nb { opacity: .45; cursor: pointer; }
   .scene-svg .nb.unvisited { opacity: .2; }
   .scene-svg .nb.visited { opacity: .7; }

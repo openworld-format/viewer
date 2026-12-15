@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-15
+
+For OWF 0.10.
+
+- **Open ground.** Places with `bounded: false` are crossed freely into their unbounded neighbours. The edge between two of them is drawn as a thin boundary, the same everywhere, instead of a wall with gaps where a passage happened to be. The side panel lists those neighbours under "Open ground around", with their directions.
+- **Ground colours.** A place's `ground` (grassland, forest, hills, marsh…) tints its cells on every plan and map, in light and dark themes. `impassable` terrain is cross-hatched.
+- **The zoom stays when you move.** Going to another place on the same grid keeps the zoom you had, when the new place fits on the screen at that zoom. Otherwise it opens at its own zoom, as before.
+- **Fixed:** turning the view and turning it back left the arrows on the exit icons slightly off-centre in their circles.
+- Needs openworld-core 0.4.
+
 ## 0.8.2 — 2026-12-15
 
 - **Long texts stay quick.** A plan whose rows end in very long runs of spaces no longer freezes the page (openworld-core 0.3.1), and a quote box's `[!NOTE]` marker is read without a slow pattern.

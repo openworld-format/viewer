@@ -8,6 +8,7 @@
 // state it is given and reports every change through onChange. Without onChange it keeps the
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
 import "openworld-core/shape";
+import { readWorld } from "openworld-core";
 import { LOCALES } from "./locales.js";
 
 const DMShape = globalThis.DMShape;
@@ -105,6 +106,8 @@ const RARITIES = {
 const ATTITUDES = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };
 // passages that are in the floor or ceiling when they go up or down (§8.7, from 0.6)
 const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
+// kinds of ground, each with its colour (SPEC §7.6, from OWF 0.10)
+const GROUNDS = new Set(["grassland", "farmland", "heath", "scrub", "forest", "hills", "mountains", "marsh", "desert", "snow", "water", "paved"]);
 // what can sit on a passage and be marked on its exit icon
 const PASSAGE_MARKS = {
   trap: "Trap in the passage", mob: "Creatures in the passage", loot: "Loot in the passage",
@@ -236,9 +239,10 @@ function template(opts) {
     <form method="dialog"><button class="btn" data-pass="cancel">${t("Cancel")}</button> <button class="btn primary" data-pass="go">${t("Open and go through")}</button></form>
   </dialog>
 
-  <!-- the hatching of difficult terrain, shared by every plan in the viewer -->
+  <!-- the hatching of difficult terrain and the cross-hatching of impassable ground, shared by every plan in the viewer -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
     <pattern id="owv-hatch" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><rect width="3" height="3" class="hatch-bg"/><path d="M0 0V3" class="hatch-line"/></pattern>
+    <pattern id="owv-cross" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><rect width="3" height="3" class="cross-bg"/><path d="M0 0V3M0 0H3" class="cross-line"/></pattern>
   </defs></svg>`;
 }
 
@@ -286,6 +290,7 @@ export function mount(element, options = {}) {
   // ---------- world index ----------
 
   let W = null; // { info, byId, children, passages, clueTargets, keys, root }
+  let CORE = null; // the world as openworld-core reads it: unbounded places and their neighbours (OWF 0.10)
   const SHAPES = new Map(); // location id -> parsed shape
   // a site with an origin and no shape stands on one cell of its parent's grid (SPEC §7.4, OWF 0.9)
   const isSiteMark = (o) => !!o && o.type === "location" && !o.shape && !!o.site && !!o.origin;
@@ -855,7 +860,7 @@ export function mount(element, options = {}) {
     const label = `${dir ? dir.label : t("no direction")}: ${destLabel(x.other, x.from)}`;
     const tip = hidden ? `${t("Passage hidden on this side")}${side.discovery ? ` (${typeof side.discovery === "string" ? side.discovery : t("{0} DC {1}", side.discovery.skill, side.discovery.dc)})` : ""}` : "";
     return `<div class="xi pos-${CARD_POS[cell]}${hidden ? " is-hidden" : ""}${found ? " is-found" : ""}${canGo ? "" : " blocked"}${anchor ? " on-plan" : ""}" data-key="${esc(`${p.id}:${x.here}`)}" data-passage="${esc(p.id)}"${hidden ? ` data-side="${esc(sideKey(p, x.here))}"` : ""} ${anchor || ""}>
-      <button class="xi-btn" data-go="${esc(x.other)}" data-via="${esc(`${p.id}:${x.here}`)}" aria-label="${esc(label)}"${anchor ? ` data-tip="${esc(`<b>${esc(nameOf(p))}</b><br>→ ${esc(destLabel(x.other, x.from))}${tip ? `<br><i>${esc(tip)}</i>` : ""}`)}"` : ""}>${exitMark(side.direction, cell, p.nature)}
+      <button class="xi-btn" data-go="${esc(x.other)}" data-via="${esc(`${p.id}:${x.here}`)}" aria-label="${esc(label)}"${anchor ? ` data-tip="${esc(`<b>${esc(nameOf(p))}</b><br>→ ${esc(destLabel(x.other, x.from))}${tip ? `<br><i>${esc(tip)}</i>` : ""}`)}"` : ""}><span class="xm">${exitMark(side.direction, cell, p.nature)}</span>
         <span class="badges">${contentBadges(p)}</span>
         ${closed ? `<span class="badge lock" title="${esc(lockTip)}">${icon("lock")}</span>` : ""}
         ${hidden ? `<span class="badge eye" title="${esc(tip)}">?</span>` : ""}
@@ -934,6 +939,10 @@ export function mount(element, options = {}) {
     const P = ([x, y]) => [(x + o.x) * C, (y + o.y * sh.rowH) * C];
     const legend = room.legend || {};
     const terrain = room.terrain || {};
+    // edges shared with an unbounded neighbour, both sides unbounded: boundaries, not walls (§8.3, OWF 0.10)
+    const bound = new Set((CORE?.neighbours(room.id) || []).flatMap((n) => n.edges.map((e) => `${e.x},${e.y},${e.dir}`)));
+    // what the ground is, for its colour (§7.6, OWF 0.10)
+    const ground = versionAtLeast("0.10") && GROUNDS.has(room.ground) ? room.ground : null;
     const doorOf = new Map(); // glyph -> door edge
     const lookOf = new Map(); // glyph -> how the passage is drawn
     const leafOf = new Map(); // glyph -> draws the opened door's leaf (one end only, when both are on one plan)
@@ -963,7 +972,7 @@ export function mount(element, options = {}) {
       const [best] = [...n].sort((p, q) => q[1] - p[1]);
       return best && best[1] * 2 >= plain ? best[0] : null;
     };
-    const floor = [], solid = [], walls = [], doors = [], fl = [];
+    const floor = [], solid = [], walls = [], bounds = [], doors = [], fl = [];
     const closedDoors = [], leaves = [], secrets = [];
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
@@ -978,6 +987,7 @@ export function mount(element, options = {}) {
       if (g === "#") return solid.push(d);
       for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       floor.push(`<path class="c-floor" d="${d}"/>`);
+      if (ground) floor.push(`<path class="c-g c-g-${ground}" d="${d}"/>`);
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
       if (look) floor.push(`<path class="c-t c-t-${look}" d="${d}"/>`);
       const c = P(sh.centre(x, y));
@@ -987,10 +997,12 @@ export function mount(element, options = {}) {
         if (sh.inside(...sh.step(x, y, dir))) continue;
         const e = sh.edge(x, y, dir);
         const [ax, ay] = P([e[0], e[1]]), [bx, by] = P([e[2], e[3]]);
-        if (doorOf.get(g) !== dir) { walls.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
+        const open = bound.has(`${x},${y},${dir}`);
+        if (doorOf.get(g) !== dir) { (open ? bounds : walls).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
         const look = lookOf.get(g);
-        if (look === "opening") continue;
+        // an opening on a boundary is the boundary itself (§8.9)
+        if (look === "opening") { if (open) bounds.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         if (look === "secret") { walls.push(`M${ax} ${ay}L${bx} ${by}`); secrets.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         if (look === "other") { doors.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         // a door fills its whole edge; the edges of one door are joined into openings below
@@ -1016,7 +1028,7 @@ export function mount(element, options = {}) {
       }
     }
     return {
-      body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
+      body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
       // the label goes on the room's own cell nearest its middle (a ring's middle is not in it)
       centre: fl.length ? (() => { const [mx, my] = mean(fl); return fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b)); })() : [0, 0],
@@ -1114,11 +1126,24 @@ export function mount(element, options = {}) {
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
-  // a new view: another place opens centred on it, at its opening zoom; the same place keeps its view
+  // a new view: another place opens centred on it, at the zoom of the view before when it fits on
+  // the screen at that zoom and is drawn on the same grid, else at its opening zoom; the same place
+  // keeps its view
   function setScene(s) {
     const same = SCENE.loc === s.loc && SCENE.kind === s.kind;
+    const before = { kind: SCENE.kind, scale: SCENE.scale, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
     Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null }, s);
-    if (!same) { SCENE.zoom = 1; SCENE.home = true; }
+    if (!same) {
+      SCENE.zoom = 1;
+      SCENE.home = true;
+      const r = byId("plan").getBoundingClientRect();
+      const comparable = before.scale && before.grid !== null && before.kind && before.kind !== "graph" && SCENE.kind !== "graph"
+        && before.grid === JSON.stringify(gridOf(SCENE.loc) ?? null);
+      if (comparable && r.width && r.height) {
+        const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
+        if (w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94) SCENE.zoom = before.scale / sceneScales(r).base;
+      }
+    }
     fitScene();
   }
 
@@ -1617,6 +1642,10 @@ export function mount(element, options = {}) {
       rest = `${inside.length ? `<h3>${t(hub ? "Places" : "Inside")}</h3><div class="children">${inside.map(child).join("")}</div>` : ""}
         ${derived.length ? `<h3>${t(hub ? "Ways in and out" : "Ways out")}</h3><ul class="derived">${derived.map((x) => renderDerived(x, locId)).join("")}</ul>` : ""}`;
     }
+    // open ground (OWF 0.10): the neighbours the party can walk into anywhere along the edge they share
+    const q = viewQ(locId);
+    const around = CORE.neighbours(locId).map((n) => `<button class="child open-nb" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(nameOf(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}</span></button>`);
+    rest += around.length ? `<h3>${t("Open ground around")}</h3><div class="children">${around.join("")}</div>` : "";
     const side = byId("side");
     side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;
     side.querySelectorAll("ol.seq").forEach(markNext);
@@ -1653,7 +1682,7 @@ export function mount(element, options = {}) {
       ROOT.querySelectorAll("#plan .xi[data-passage]").forEach((el) => {
         const [pid, end] = el.dataset.key.split(":");
         const x = exitsOf(HERE).find((e) => e.p.id === pid && e.here === end);
-        if (x) el.querySelector(".xi-btn").firstChild.replaceWith(document.createRange().createContextualFragment(exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)));
+        if (x) el.querySelector(".xi-btn > .xm").innerHTML = exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature);
       });
       ROOT.querySelectorAll('.item[data-item^="exit:"]').forEach((el) => {
         const x = exitOfKey(el.dataset.item);
@@ -1958,6 +1987,7 @@ export function mount(element, options = {}) {
     const w = indexWorld(world);
     if (!w.root) throw new Error(t("No root location (a location without a parent)."));
     W = w;
+    CORE = readWorld(world);
     BYID = null;
     loadPlay();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
