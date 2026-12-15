@@ -428,8 +428,8 @@ export function mount(element, options = {}) {
       if (lines.every((l) => l.startsWith(">"))) {
         const inner = lines.map((l) => l.replace(/^>\s?/, ""));
         let cls = "";
-        const m = inner[0].match(/^\[!(\w+)\]\s*(.*)$/);
-        if (m) { cls = m[1].toLowerCase(); inner[0] = m[2]; }
+        const m = inner[0].match(/^\[!(\w+)\]/);
+        if (m) { cls = m[1].toLowerCase(); inner[0] = inner[0].slice(m[0].length).trimStart(); }
         const body = inner.filter((l, i) => i > 0 || l).map(inline).join("<br>");
         return `<blockquote class="${esc(cls)}">${body}</blockquote>`;
       }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.2 — 2026-12-15
+
+- **Long texts stay quick.** A plan whose rows end in very long runs of spaces no longer freezes the page (openworld-core 0.3.1), and a quote box's `[!NOTE]` marker is read without a slow pattern.
+- The demo server (`npm run demo`) serves nothing outside the package folder, not even a neighbouring folder with a similar name.
+- Releases install a fixed version of npm and run no package's install scripts.
+- Needs openworld-core 0.3.1.
+
 ## 0.8.1 — 2026-12-13
 
 - **Plans zoom in.** Every plan and map zooms in to 120 pixels per cell, with the buttons, the wheel or a pinch, on any size of window. Until now a room did not zoom past the view it opened with, and a map stopped at 40 pixels per cell.
