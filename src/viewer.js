@@ -9,6 +9,7 @@
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
 import "openworld-core/shape";
 import { readWorld } from "openworld-core";
+import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 
 const DMShape = globalThis.DMShape;
@@ -107,9 +108,7 @@ const ATTITUDES = { friendly: "friendly", neutral: "neutral", hostile: "hostile"
 // passages that are in the floor or ceiling when they go up or down (§8.7, from 0.6)
 const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
 // kinds of ground, each with its colour (SPEC §7.6, from OWF 0.10)
-const GROUNDS = new Set(["grassland", "farmland", "heath", "scrub", "forest", "hills", "mountains", "marsh", "desert", "snow", "water", "paved"]);
 // the built-in kinds drawn as terrain over their location's ground (§8.8)
-const TERRAIN_KINDS = new Set(["difficult", "shallow-water", "deep-water", "impassable"]);
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 // how a kind of ground moves (§7.6), as the side panel says it
 // how a kind of ground is called: the world's name for it, else the built-in kind's, translated
@@ -249,8 +248,7 @@ function template(opts) {
 
   <!-- the hatching of difficult terrain and the cross-hatching of impassable ground, shared by every plan in the viewer -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <pattern id="owv-hatch" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><rect width="3" height="3" class="hatch-bg"/><path d="M0 0V3" class="hatch-line"/></pattern>
-    <pattern id="owv-cross" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><rect width="3" height="3" class="cross-bg"/><path d="M0 0V3M0 0H3" class="cross-line"/></pattern>
+    ${groundPatterns(3)}
   </defs></svg>`;
 }
 
@@ -284,7 +282,7 @@ export function mount(element, options = {}) {
   const world = typeof OPT.world === "string" ? JSON.parse(OPT.world) : OPT.world;
   if (!world || !Array.isArray(world.objects)) throw new Error(t("This file is not a valid OpenWorld Format file."));
 
-  ROOT.classList.add("owv");
+  ROOT.classList.add("owv", "owm");
   ROOT.lang = t("en");
   // the headings the stylesheet writes itself
   for (const [k, v] of [["read", "Read aloud"], ["notes", "DM notes"], ["then", "Then appears"]]) ROOT.style.setProperty(`--owv-t-${k}`, JSON.stringify(t(v)));
@@ -591,20 +589,7 @@ export function mount(element, options = {}) {
   const versionAtLeast = (v) => { const [a, b] = W.version.split(".").map(Number), [c, d] = v.split(".").map(Number); return a > c || (a === c && b >= d); };
   // the paths that draw one cell of a kind of ground (§7.6): its colour (the world's, else the theme's
   // for a built-in kind), then from OWF 0.11 how it moves: hatched, water, cross-hatched
-  const kindPaths = (key, d, asGround) => {
-    if (key === "road") return [`<path class="c-t c-t-road" d="${d}"/>`];
-    const k = versionAtLeast("0.11") ? CORE?.kind(key) : null;
-    const out = [];
-    if (k?.declared && HEX_COLOR.test(k.color || "")) out.push(`<path class="c-g c-g-own" style="fill:${k.color}" d="${d}"/>`);
-    else if (GROUNDS.has(key)) out.push(`<path class="c-g c-g-${key}" d="${d}"/>`);
-    else if (TERRAIN_KINDS.has(key) && key !== "difficult" && key !== "impassable") return [`<path class="c-t c-t-${key}" d="${d}"/>`];
-    const moves = k ? k.moves : TERRAIN_KINDS.has(key) && !asGround ? { difficult: "difficult", impassable: "impassable" }[key] : null;
-    const kindOwn = k?.declared || !GROUNDS.has(key); // a declared or terrain kind with no colour of its own is drawn by how it moves
-    if (moves === "difficult") out.push(`<path class="c-t c-t-difficult" d="${d}"/>`);
-    else if (moves === "impassable") out.push(`<path class="c-t c-t-impassable" d="${d}"/>`);
-    else if ((moves === "wade" || moves === "swim") && kindOwn && !out.length) out.push(`<path class="c-t c-t-${moves === "wade" ? "shallow-water" : "deep-water"}" d="${d}"/>`);
-    return out;
-  };
+  const kindPaths = (key, d, asGround) => groundPaths(key, d, { kind: versionAtLeast("0.11") ? CORE?.kind(key) : null, asGround });
   // the closure a passage starts with: from 0.4 a door without one starts closed (§9.1)
   const authoredClosure = (p) => p.closure || (isDoor(p) && versionAtLeast("0.4") ? "closed" : "open");
   const openKey = (p) => `${p.id}:open`;
@@ -1524,8 +1509,8 @@ export function mount(element, options = {}) {
     const tip = ROOT.querySelector("#plan .plan-tip");
     if (!tip) return;
     // a marker says what it is; another room, what is in it
-    const mk = !DRAG && ev.target.closest?.("#plan [data-tip]");
-    const nb = !DRAG && !mk && ev.target.closest?.("#plan [data-nb]");
+    const mk = !G?.moving && ev.target.closest?.("#plan [data-tip]");
+    const nb = !G?.moving && !mk && ev.target.closest?.("#plan [data-nb]");
     if (!mk && !nb) { tip.hidden = true; tip.dataset.for = ""; return; }
     const key = mk ? `tip:${mk.dataset.tip}` : nb.dataset.nb;
     if (tip.dataset.for !== key) { tip.innerHTML = mk ? mk.dataset.tip : roomTip(get(nb.dataset.nb)); tip.dataset.for = key; }
@@ -1748,53 +1733,20 @@ export function mount(element, options = {}) {
   }
 
   // dragging the plan moves the view; a drag is not a click. Two fingers zoom, and move it too
-  let DRAG = null, PINCH = null, NO_CLICK = false;
-  const FINGERS = new Map(); // touches on the plan: pointerId -> [x, y]
-  const pinchOf = () => { const [[ax, ay], [bx, by]] = [...FINGERS.values()]; return { x: (ax + bx) / 2, y: (ay + by) / 2, d: Math.max(1, Math.hypot(ax - bx, ay - by)) }; };
-  function dragStart(ev) {
-    if (ev.pointerType === "touch" && SCENE.box && ev.target.closest("#plan")) {
-      FINGERS.set(ev.pointerId, [ev.clientX, ev.clientY]);
-      if (FINGERS.size === 2) { DRAG = null; PINCH = pinchOf(); byId("plan").classList.add("panning"); return; }
-      if (FINGERS.size > 2) return;
-    }
-    if (ev.button !== 0 || !SCENE.box || !ev.target.closest("#plan") || ev.target.closest(".plan-tip")) return;
-    DRAG = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pan: [...SCENE.pan], moved: false };
-  }
-  function dragMove(ev) {
-    if (FINGERS.has(ev.pointerId)) FINGERS.set(ev.pointerId, [ev.clientX, ev.clientY]);
-    if (PINCH) {
-      if (!FINGERS.has(ev.pointerId) || FINGERS.size !== 2 || !SCENE.box) return;
-      const now = pinchOf();
-      SCENE.pan = [SCENE.pan[0] - (now.x - PINCH.x) / SCENE.scale, SCENE.pan[1] - (now.y - PINCH.y) / SCENE.scale];
-      SCENE.home = false;
-      fitScene();
-      zoomBy(now.d / PINCH.d, now);
-      PINCH = now;
-      return;
-    }
-    if (!DRAG || ev.pointerId !== DRAG.id) return;
-    const dx = ev.clientX - DRAG.x, dy = ev.clientY - DRAG.y;
-    if (!DRAG.moved) {
-      if (Math.hypot(dx, dy) < 5) return;
-      DRAG.moved = true;
-      byId("plan").classList.add("panning");
-      showTip(ev);
-    }
-    SCENE.pan = [DRAG.pan[0] - dx / SCENE.scale, DRAG.pan[1] - dy / SCENE.scale];
-    SCENE.home = false;
-    fitScene();
-  }
-  function dragEnd(ev) {
-    FINGERS.delete(ev.pointerId);
-    if (PINCH && FINGERS.size < 2) {
-      PINCH = null;
-      NO_CLICK = true; setTimeout(() => (NO_CLICK = false), 0);
-      byId("plan").classList.remove("panning");
-    }
-    if (!DRAG || ev.pointerId !== DRAG.id) return;
-    if (DRAG.moved) { NO_CLICK = true; setTimeout(() => (NO_CLICK = false), 0); }
-    byId("plan").classList.remove("panning");
-    DRAG = null;
+  let G = null;
+  function handMoves() {
+    G = gestures(byId("plan"), {
+      canStart: (ev) => !!SCENE.box && !ev.target.closest(".plan-tip"),
+      pan: (dx, dy) => {
+        if (!SCENE.box) return;
+        SCENE.pan = [SCENE.pan[0] - dx / SCENE.scale, SCENE.pan[1] - dy / SCENE.scale];
+        SCENE.home = false;
+        fitScene();
+      },
+      zoom: (f, at) => zoomBy(f, at),
+      wheel: () => !!SCENE.box,
+    });
+    CLEANUP.push(() => G.destroy());
   }
 
   function placeMarks() {
@@ -2385,19 +2337,9 @@ export function mount(element, options = {}) {
     }
   });
   on(window, "hashchange", route);
-  on(ROOT, "click", (ev) => { if (NO_CLICK) { NO_CLICK = false; ev.stopPropagation(); ev.preventDefault(); } }, { capture: true });
-  on(ROOT, "pointerdown", dragStart);
-  on(window, "pointermove", dragMove);
-  on(window, "pointerup", dragEnd);
-  on(window, "pointercancel", dragEnd);
+  handMoves();
   on(ROOT, "pointermove", showTip);
   on(ROOT, "pointerleave", showTip);
-  on(ROOT, "wheel", (ev) => {
-    if (!ev.target.closest("#plan") || !SCENE.box) return;
-    ev.preventDefault();
-    const dy = ev.deltaY * (ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1);
-    zoomBy(Math.exp(-dy * (ev.ctrlKey ? 0.01 : 0.0015)), { x: ev.clientX, y: ev.clientY });
-  }, { passive: false });
   // hovering a marker or an exit on the plan lights its item, and hovering an item lights its marker
   on(ROOT, "mouseover", (ev) => {
     const m = ev.target.closest("[data-mark]");

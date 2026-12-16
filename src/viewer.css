@@ -1,3 +1,6 @@
+/* the ground and moving by hand: openworld-map's */
+@import "openworld-map/css";
+
 /* OpenWorld Viewer — every rule applies inside the element the viewer is mounted in (.owv).
    Colours are custom properties on .owv: a host page can override any of them. */
 .owv {
@@ -22,7 +25,7 @@
     --c-door: #8a5a2b; --c-secret: color-mix(in srgb, #7c3aed 45%, transparent); --c-shallow: #b9dcf5; --c-deep: #3b7dc4; --c-road: #d8c3a0; --c-hatch: color-mix(in srgb, #7a5c3a 70%, transparent);
     --c-encounter-table: #8a5a00; --c-service: #5a6474; --c-document: #8b5e34;
     --g-grassland: #9cc96f; --g-farmland: #d3cf7a; --g-heath: #a8935e; --g-scrub: #8a9c5c; --g-forest: #4f8a45; --g-hills: #c9b083;
-    --g-mountains: #9a8b7e; --g-marsh: #86a596; --g-desert: #e3cf98; --g-snow: #eef1f4; --g-water: #7fb6de; --g-paved: #bdb8ae; --c-cross: color-mix(in srgb, #3b2f25 80%, transparent);
+    --g-mountains: #9a8b7e; --g-marsh: #86a596; --g-desert: #e3cf98; --g-snow: #eef1f4; --g-water: #7fb6de; --g-paved: #bdb8ae; --c-cross: color-mix(in srgb, #3b2f25 80%, transparent); --c-cross-bg: color-mix(in srgb, var(--ink) 30%, transparent);
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -433,21 +436,6 @@
   .scene-svg .c-door-leaf, .map-svg .c-door-leaf { fill: none; stroke: var(--c-door); stroke-width: 2.5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
   /* a passage still hidden: shaded over the wall, for the DM's eyes */
   .scene-svg .c-secret, .map-svg .c-secret { fill: none; stroke: var(--c-secret); stroke-width: 7px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
-  /* terrain (SPEC §8.8) */
-  .c-t { stroke: none; pointer-events: none; }
-  .c-t-shallow-water { fill: var(--c-shallow); }
-  .c-t-deep-water { fill: var(--c-deep); }
-  .c-t-difficult { fill: url(#owv-hatch); }
-  .c-t-road { fill: var(--c-road); }
-  .c-t-impassable { fill: url(#owv-cross); }
-  /* ground (SPEC §7.6): a wash of colour over the floor */
-  .c-g { stroke: none; pointer-events: none; fill-opacity: .5; }
-  .c-g-grassland { fill: var(--g-grassland); } .c-g-farmland { fill: var(--g-farmland); } .c-g-heath { fill: var(--g-heath); }
-  .c-g-scrub { fill: var(--g-scrub); } .c-g-forest { fill: var(--g-forest); } .c-g-hills { fill: var(--g-hills); }
-  .c-g-mountains { fill: var(--g-mountains); } .c-g-marsh { fill: var(--g-marsh); } .c-g-desert { fill: var(--g-desert); }
-  .c-g-snow { fill: var(--g-snow); } .c-g-water { fill: var(--g-water); } .c-g-paved { fill: var(--g-paved); }
-  /* a kind the world declares with a colour of its own (OWF 0.11): its colour, a little darker at night */
-  .c-g-own { fill-opacity: .55; }
   /* boundaries between open ground (SPEC §8.3): thin and alike everywhere */
   .scene-svg .c-bound, .map-svg .c-bound { fill: none; stroke: var(--ink); stroke-opacity: .05; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .scene-svg .c-bound.c-inner, .map-svg .c-bound.c-inner { stroke-opacity: .025; stroke-dasharray: 2 4; }
@@ -471,10 +459,6 @@
   .chip.kind { border-style: dashed; }
   .chip.kind-impassable { border-style: solid; }
   .kind-text { color: var(--muted, inherit); }
-  .hatch-bg { fill: none; }
-  .hatch-line { stroke: var(--c-hatch); stroke-width: .9; }
-  .cross-bg { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
-  .cross-line { stroke: var(--c-cross); stroke-width: .7; }
   .scene-svg .nb { opacity: .5; cursor: pointer; }
   .scene-svg .nb.unvisited { opacity: .5; }
   .scene-svg .nb.visited { opacity: .7; }
@@ -512,7 +496,6 @@
 
   /* moving the view: drag the plan, zoom with the wheel */
   .plan-area { cursor: grab; touch-action: none; }
-  .plan-area.panning { cursor: grabbing; user-select: none; }
   .plan-area.panning .marks > * { pointer-events: none; }
   .graph-svg.map-svg { position: absolute; inset: 0; }
 

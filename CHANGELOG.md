@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0 — 2026-12-16
+
+- Moving the plan by hand (drag, wheel, two fingers) and drawing the ground now come from [openworld-map](https://github.com/openworld-format/map), which the editor shares. Nothing changes on screen.
+- The hatching patterns are `#owm-hatch` and `#owm-cross`; the root also has class `owm`.
+
 ## 0.12.2 — 2026-12-16
 
 - A site's outline on the map (a village) is drawn at the same strength as the other places around it, so it no longer looks like the place you are in.
