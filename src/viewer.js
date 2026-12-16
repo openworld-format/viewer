@@ -1281,7 +1281,10 @@ export function mount(element, options = {}) {
         if (w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94) SCENE.zoom = before.scale / sceneScales(r).base;
       }
     }
-    fitScene(undefined, glide);
+    // moving to a place on another map: a zoom through it, from the plan as it was (viewer 0.12.1)
+    const through = !same && !glide && PREV && PREV.loc !== s.loc ? PREV : null;
+    PREV = null;
+    fitScene(undefined, glide, through);
   }
 
   // a passage whose two ends are on this plan but apart (a tunnel running a mile under the hills):
@@ -1587,14 +1590,51 @@ export function mount(element, options = {}) {
   }
 
   // draws the view: centred on the place, moved by the pan, at the zoom
-  let GLIDE = null; // the glide under way: { raf, loc, from, to, t0, ms }
-  function fitScene(from, glide) {
-    // a glide under way to this place goes on to where the view now is (the panel beside it may have
+  // the plan as it was before a move, kept to zoom through to the next one: { svg, loc }
+  let PREV = null;
+  function snapshotPlan() {
+    const svg = ROOT.querySelector("#plan .scene-svg");
+    PREV = svg && SCENE.loc && SCENE.scale && svg.getAttribute("viewBox") ? { svg: svg.cloneNode(true), loc: SCENE.loc } : null;
+  }
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const easeInOut = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+  const lerpView = (a, b, e) => ({ cx: a.cx + (b.cx - a.cx) * e, cy: a.cy + (b.cy - a.cy) * e, scale: Math.exp(Math.log(a.scale) + (Math.log(b.scale) - Math.log(a.scale)) * e) });
+  // the box of a drawn place in its svg's own frame (its viewBox units), turned as the plan is
+  function boxIn(svg, el) {
+    const b = el.getBBox(), m = svg.getScreenCTM()?.inverse().multiply(el.getScreenCTM());
+    if (!m || !b.width) return null;
+    const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  }
+  // the drawn place in `svg` that holds `id` (or is it): the inn on the village's map holds its common room
+  function holderIn(svg, id, hereId) {
+    const els = [...svg.querySelectorAll("[data-nb]")].map((el) => [el.dataset.nb, el]);
+    const here = svg.querySelector(".here-room");
+    if (here && hereId) els.push([hereId, here]);
+    const fits = els.filter(([nb]) => nb === id || isWithin(id, nb));
+    // the closest one: the room itself before the building around it
+    fits.sort(([a], [b]) => (isWithin(a, b) ? -1 : isWithin(b, a) ? 1 : 0));
+    return fits[0]?.[1] || null;
+  }
+
+  let GLIDE = null; // the move under way: { raf, loc, from, to, t0, ms, view, old }
+  function endGlide(G) {
+    if (G.old) { G.old.svg.remove(); byId("plan")?.classList.remove("moving"); }
+    G.view(G.to.cx, G.to.cy, G.to.scale);
+    const svg = ROOT.querySelector("#plan .scene-svg");
+    if (svg) svg.style.opacity = "";
+    placeMarks();
+    declutter();
+  }
+  function fitScene(from, glide, through) {
+    // a move under way to this place goes on to where the view now is (the panel beside it may have
     // changed its size); anything else stops it
-    const going = GLIDE && GLIDE.loc === SCENE.loc && from === undefined && !glide ? GLIDE : null;
-    if (GLIDE && !going) { cancelAnimationFrame(GLIDE.raf); GLIDE = null; }
+    const going = GLIDE && GLIDE.loc === SCENE.loc && from === undefined && !glide && !through ? GLIDE : null;
+    if (GLIDE && !going) { const G = GLIDE; GLIDE = null; cancelAnimationFrame(G.raf); if (G.old) { G.old.svg.remove(); byId("plan")?.classList.remove("moving"); } }
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (!svg || !SCENE.box) return updateViewButtons();
+    svg.style.opacity = "";
     const r = byId("plan").getBoundingClientRect();
     if (!r.width || !r.height) return;
     const { base, min, max } = sceneScales(r);
@@ -1602,38 +1642,79 @@ export function mount(element, options = {}) {
     const scale = (SCENE.scale = base * SCENE.zoom);
     if (SCENE.home) SCENE.pan = homePan(r, scale);
     const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
-    const view = (x, y, k) => {
+    const viewOf = (el) => (x, y, k) => {
       const w = r.width / k, h = r.height / k;
-      svg.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
-      svg.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
+      el.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
+      el.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
     };
+    const view = viewOf(svg);
     byId("plan").classList.toggle("far-small", SCENE.kind !== "graph" && scale * SCENE_C < FAR_MIN_PX);
     updateViewButtons(min, max);
     if (going) { going.to = { cx, cy, scale }; going.view = view; return; }
     view(cx, cy, scale);
-    // a glide from the view before (another place on the same map): fast, eased in and out, with
-    // the scale eased in its logarithm so that a zoom feels even
-    if (glide && from === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches
-      && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) {
+    const to = { cx, cy, scale };
+    let start = null, old = null;
+    if (from === undefined && !reducedMotion()) {
+      // another place on the same map: a glide, fast, eased in and out, with the scale eased in its
+      // logarithm so that a zoom feels even
+      if (glide && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) start = glide;
+      // a place on another map: the plan before zooms into the place entered (or out of the place
+      // left) and fades, while the new one settles from that place, as through a doorway
+      if (through) {
+        const oldSvg = through.svg;
+        oldSvg.classList.add("plan-leaving");
+        oldSvg.removeAttribute("data-spin");
+        svg.after(oldSvg);
+        const [ox, oy, ow, oh] = oldSvg.getAttribute("viewBox").split(/\s+/).map(Number);
+        const k0 = r.width / ow, a = { cx: ox + ow / 2, cy: oy + oh / 2, scale: k0 };
+        const fill = (b) => Math.min(r.width / Math.max(b.w, 1e-6), r.height / Math.max(b.h, 1e-6)) * 0.9;
+        const into = holderIn(oldSvg, SCENE.loc, through.loc);
+        const outOf = !into && holderIn(svg, through.loc, SCENE.loc);
+        const bIn = into && boxIn(oldSvg, into), bOut = outOf && boxIn(svg, outOf);
+        if (bIn) {
+          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { cx: bIn.cx, cy: bIn.cy, scale: Math.max(fill(bIn), k0 * 1.6) } };
+          start = { cx, cy, scale: scale * 0.6 };
+        } else if (bOut) {
+          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { ...a, scale: k0 * 0.6 } };
+          start = { cx: bOut.cx, cy: bOut.cy, scale: Math.max(fill(bOut), scale * 1.6) };
+        } else {
+          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { ...a, scale: k0 * 1.15 } };
+          start = { cx, cy, scale: scale * 0.88 };
+        }
+        byId("plan").classList.add("moving");
+      }
+    }
+    if (start) {
       applyAngle(svg, SCENE.angle);
-      const dist = Math.hypot(glide.cx - cx, glide.cy - cy) * scale;
-      const G = (GLIDE = { loc: SCENE.loc, from: glide, to: { cx, cy, scale }, t0: performance.now(), ms: Math.max(280, Math.min(560, 240 + dist / 4)), view });
-      const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+      const dist = Math.hypot(start.cx - cx, start.cy - cy) * scale;
+      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old ? 480 : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
+      const frame = (k) => {
+        const e = easeInOut(k), v = lerpView(G.from, G.to, e);
+        G.view(v.cx, v.cy, v.scale);
+        if (G.old) {
+          const o = lerpView(G.old.from, G.old.to, e);
+          G.old.view(o.cx, o.cy, o.scale);
+          // the old plan fades out over the middle of the move, the new one in
+          const f = Math.max(0, Math.min(1, (k - 0.15) / 0.6));
+          G.old.svg.style.opacity = String(1 - f);
+          const svgNow = ROOT.querySelector("#plan .scene-svg");
+          if (svgNow) svgNow.style.opacity = String(f);
+        } else placeMarks();
+      };
       const step = (t) => {
         if (GLIDE !== G) return;
-        const k = Math.min(1, (t - G.t0) / G.ms), e = ease(k), { from: a, to: b } = G;
-        G.view(a.cx + (b.cx - a.cx) * e, a.cy + (b.cy - a.cy) * e, Math.exp(Math.log(a.scale) + (Math.log(b.scale) - Math.log(a.scale)) * e));
-        placeMarks();
-        if (k < 1) G.raf = requestAnimationFrame(step); else { GLIDE = null; declutter(); }
+        const k = Math.min(1, (t - G.t0) / G.ms);
+        frame(k);
+        if (k < 1) G.raf = requestAnimationFrame(step); else { GLIDE = null; endGlide(G); }
       };
-      view(glide.cx, glide.cy, glide.scale);
-      placeMarks();
-      declutter();
+      frame(0);
+      if (!old) declutter();
       G.raf = requestAnimationFrame(step);
       // where frames are not drawn (a page in the background), the view still ends where it should
-      setTimeout(() => { if (GLIDE === G) { cancelAnimationFrame(G.raf); GLIDE = null; G.view(G.to.cx, G.to.cy, G.to.scale); placeMarks(); declutter(); } }, G.ms + 200);
+      setTimeout(() => { if (GLIDE === G) { cancelAnimationFrame(G.raf); GLIDE = null; endGlide(G); } }, G.ms + 200);
       return;
     }
+    if (through) through.svg.remove?.();
     if (from !== undefined) spin(svg, from, SCENE.angle, () => { placeMarks(); declutter(); }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
   }
 
@@ -1947,7 +2028,9 @@ export function mount(element, options = {}) {
     if (!W) return;
     const h = decodeURIComponent(location.hash.slice(1));
     const [locId, focusId] = h.split("/");
+    snapshotPlan();
     render(locId || W.root.id, focusId);
+    PREV = null;
   }
 
   function go(locId, focusId) {

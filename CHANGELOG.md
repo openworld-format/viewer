@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 — 2026-12-16
+
+- **Moves between maps are animated too.** Going into a place drawn on the map you are on (from Main Street into the inn, from the vale into the village) zooms the map into it while the place's own plan fades in and settles. Coming back out zooms out of it. A move between places that are not drawn on each other's maps (down the cave mouth, a search) cross-fades. All of it takes about half a second, and none of it runs when the system asks for reduced motion.
+
 ## 0.12.0 — 2026-12-16
 
 For OWF 0.13. Needs openworld-core 0.6.

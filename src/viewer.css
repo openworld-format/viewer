@@ -488,7 +488,10 @@
   .scene-svg .nb.other-level:hover { opacity: .3; }
   .scene-svg .nb-label { font-size: calc(var(--px) * 13px); font-weight: 600; fill: var(--ink);
     paint-order: stroke; stroke: var(--bg); stroke-width: calc(var(--px) * 4px); }
-  .marks { position: absolute; inset: 0; pointer-events: none; }
+  .marks { position: absolute; inset: 0; pointer-events: none; transition: opacity .15s; }
+  /* moving to a place on another map: the plan before zooms and fades over the new one */
+  .scene-svg.plan-leaving { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .moving .marks, .moving .plan-tip { opacity: 0; transition: none; }
   .marks > * { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
   .mk {
     display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; padding: 0; cursor: pointer;
