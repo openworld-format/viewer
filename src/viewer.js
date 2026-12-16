@@ -108,6 +108,14 @@ const ATTITUDES = { friendly: "friendly", neutral: "neutral", hostile: "hostile"
 const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
 // kinds of ground, each with its colour (SPEC §7.6, from OWF 0.10)
 const GROUNDS = new Set(["grassland", "farmland", "heath", "scrub", "forest", "hills", "mountains", "marsh", "desert", "snow", "water", "paved"]);
+// the built-in kinds drawn as terrain over their location's ground (§8.8)
+const TERRAIN_KINDS = new Set(["difficult", "shallow-water", "deep-water", "impassable"]);
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+// how a kind of ground moves (§7.6), as the side panel says it
+// how a kind of ground is called: the world's name for it, else the built-in kind's, translated
+const KIND_LABEL = { grassland: "Grassland", farmland: "Farmland", heath: "Heath", scrub: "Scrub", forest: "Forest", hills: "Hills", mountains: "Mountains",
+  marsh: "Marsh", desert: "Desert", snow: "Snow", water: "Water", paved: "Paved", difficult: "Difficult ground", "shallow-water": "Shallow water", "deep-water": "Deep water", impassable: "Impassable" };
+const MOVES_LABEL = { open: "open ground", difficult: "difficult ground", wade: "wading", swim: "swimming", impassable: "impassable" };
 // what can sit on a passage and be marked on its exit icon
 const PASSAGE_MARKS = {
   trap: "Trap in the passage", mob: "Creatures in the passage", loot: "Loot in the passage",
@@ -519,6 +527,22 @@ export function mount(element, options = {}) {
   const DOOR_NATURES = new Set(["door", "gate", "trapdoor"]);
   const isDoor = (p) => DOOR_NATURES.has(p.nature);
   const versionAtLeast = (v) => { const [a, b] = W.version.split(".").map(Number), [c, d] = v.split(".").map(Number); return a > c || (a === c && b >= d); };
+  // the paths that draw one cell of a kind of ground (§7.6): its colour (the world's, else the theme's
+  // for a built-in kind), then from OWF 0.11 how it moves: hatched, water, cross-hatched
+  const kindPaths = (key, d, asGround) => {
+    if (key === "road") return [`<path class="c-t c-t-road" d="${d}"/>`];
+    const k = versionAtLeast("0.11") ? CORE?.kind(key) : null;
+    const out = [];
+    if (k?.declared && HEX_COLOR.test(k.color || "")) out.push(`<path class="c-g c-g-own" style="fill:${k.color}" d="${d}"/>`);
+    else if (GROUNDS.has(key)) out.push(`<path class="c-g c-g-${key}" d="${d}"/>`);
+    else if (TERRAIN_KINDS.has(key) && key !== "difficult" && key !== "impassable") return [`<path class="c-t c-t-${key}" d="${d}"/>`];
+    const moves = k ? k.moves : TERRAIN_KINDS.has(key) && !asGround ? { difficult: "difficult", impassable: "impassable" }[key] : null;
+    const kindOwn = k?.declared || !GROUNDS.has(key); // a declared or terrain kind with no colour of its own is drawn by how it moves
+    if (moves === "difficult") out.push(`<path class="c-t c-t-difficult" d="${d}"/>`);
+    else if (moves === "impassable") out.push(`<path class="c-t c-t-impassable" d="${d}"/>`);
+    else if ((moves === "wade" || moves === "swim") && kindOwn && !out.length) out.push(`<path class="c-t c-t-${moves === "wade" ? "shallow-water" : "deep-water"}" d="${d}"/>`);
+    return out;
+  };
   // the closure a passage starts with: from 0.4 a door without one starts closed (§9.1)
   const authoredClosure = (p) => p.closure || (isDoor(p) && versionAtLeast("0.4") ? "closed" : "open");
   const openKey = (p) => `${p.id}:open`;
@@ -941,8 +965,8 @@ export function mount(element, options = {}) {
     const terrain = room.terrain || {};
     // edges shared with an unbounded neighbour, both sides unbounded: boundaries, not walls (§8.3, OWF 0.10)
     const bound = new Set((CORE?.neighbours(room.id) || []).flatMap((n) => n.edges.map((e) => `${e.x},${e.y},${e.dir}`)));
-    // what the ground is, for its colour (§7.6, OWF 0.10)
-    const ground = versionAtLeast("0.10") && GROUNDS.has(room.ground) ? room.ground : null;
+    // what the ground is (§7.6): its colour from OWF 0.10, and from 0.11 how it moves, drawn over it
+    const ground = versionAtLeast("0.10") && room.ground ? room.ground : null;
     const doorOf = new Map(); // glyph -> door edge
     const lookOf = new Map(); // glyph -> how the passage is drawn
     const leafOf = new Map(); // glyph -> draws the opened door's leaf (one end only, when both are on one plan)
@@ -987,9 +1011,10 @@ export function mount(element, options = {}) {
       if (g === "#") return solid.push(d);
       for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       floor.push(`<path class="c-floor" d="${d}"/>`);
-      if (ground) floor.push(`<path class="c-g c-g-${ground}" d="${d}"/>`);
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
-      if (look) floor.push(`<path class="c-t c-t-${look}" d="${d}"/>`);
+      // a cell of another kind than its location's ground is drawn as that kind alone
+      if (ground && (!look || look === "road" || look === "difficult")) floor.push(...kindPaths(ground, d, true));
+      if (look) floor.push(...kindPaths(look, d, false));
       const c = P(sh.centre(x, y));
       fl.push(c);
       if (g !== "." && !terrain[g] && g in legend) push(cellsOf, g, c);
@@ -1605,11 +1630,16 @@ export function mount(element, options = {}) {
     const derived = derivedExits(locId);
     const clueIn = [locId, ...all.map((o) => o.id)].flatMap((t) => (W.clueTargets.get(t) || []).map((c) => ({ c, t })));
     const tags = (loc.tags || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("");
-    const conds = (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
+    // its kind of ground (OWF 0.11, §7.6): its name and how it moves, and what the world says of it
+    const kind = versionAtLeast("0.11") && loc.ground ? CORE.kind(loc.ground) : null;
+    const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
+      + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}</h2>
       ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
       ${md(loc.description)}
-      ${loc.notes ? `<div class="notes">${md(loc.notes)}</div>` : ""}`;
+      ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
+      ${loc.notes ? `<div class="notes">${md(loc.notes)}</div>` : ""}
+      ${kind?.notes ? `<div class="notes kind-notes">${md(kind.notes)}</div>` : ""}`;
     const backlinks = clueIn.length ? `<h3>${t("Clues pointing here")}</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
       `<li>${goTarget(c.id)} <span class="kv">(${esc(nameOf(get(c.parent)))})</span>${t !== locId ? ` → ${esc(nameOf(get(t)))}` : ""}</li>`).join("")}</ul>` : "";
 
@@ -1644,7 +1674,11 @@ export function mount(element, options = {}) {
     }
     // open ground (OWF 0.10): the neighbours the party can walk into anywhere along the edge they share
     const q = viewQ(locId);
-    const around = CORE.neighbours(locId).map((n) => `<button class="child open-nb" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(nameOf(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}</span></button>`);
+    // a neighbour whose ground is impassable (OWF 0.11) is listed, but the party cannot walk into it
+    const around = CORE.neighbours(locId).map((n) => {
+      const blocked = CORE.movesOn(n.id) === "impassable";
+      return `<button class="child open-nb${blocked ? " nb-blocked" : ""}" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(nameOf(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}${blocked ? ` · ${t("impassable")}` : ""}</span></button>`;
+    });
     rest += around.length ? `<h3>${t("Open ground around")}</h3><div class="children">${around.join("")}</div>` : "";
     const side = byId("side");
     side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;

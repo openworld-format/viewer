@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 — 2026-12-16
+
+For OWF 0.11. Needs openworld-core 0.5.
+
+- **Kinds of ground.** A world's own kinds (`world.kinds`: an ice shelf, a lava field…) are drawn in their colour, and every kind by how it moves: difficult ground hatched, impassable ground cross-hatched, water in blue. A place's ground now draws its hatching too, so forest, heath and marsh read as difficult without hatching each cell.
+- The side panel names a place's kind of ground and how it moves ("Deep wood · impassable"), with the world's description of it and its DM notes.
+- Under "Open ground around", a neighbour that cannot be entered is marked impassable.
+
 ## 0.9.0 — 2026-12-15
 
 For OWF 0.10.

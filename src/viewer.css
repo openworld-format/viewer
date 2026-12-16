@@ -446,9 +446,15 @@
   .c-g-scrub { fill: var(--g-scrub); } .c-g-forest { fill: var(--g-forest); } .c-g-hills { fill: var(--g-hills); }
   .c-g-mountains { fill: var(--g-mountains); } .c-g-marsh { fill: var(--g-marsh); } .c-g-desert { fill: var(--g-desert); }
   .c-g-snow { fill: var(--g-snow); } .c-g-water { fill: var(--g-water); } .c-g-paved { fill: var(--g-paved); }
+  /* a kind the world declares with a colour of its own (OWF 0.11): its colour, a little darker at night */
+  .c-g-own { fill-opacity: .55; }
   /* boundaries between open ground (SPEC §8.3): thin and alike everywhere */
   .scene-svg .c-bound, .map-svg .c-bound { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .open-nb .nb-dirs { margin-right: 6px; color: var(--accent); font-weight: 600; }
+  .open-nb.nb-blocked { opacity: .6; }
+  .chip.kind { border-style: dashed; }
+  .chip.kind-impassable { border-style: solid; }
+  .kind-text { color: var(--muted, inherit); }
   .hatch-bg { fill: none; }
   .hatch-line { stroke: var(--c-hatch); stroke-width: .9; }
   .cross-bg { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
