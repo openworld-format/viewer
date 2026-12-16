@@ -527,6 +527,8 @@
   .scene-svg .nb.outside:hover { opacity: .6; }
   .scene-svg .nb.site { opacity: 1; }
   .scene-svg .nb.site .c-floor { fill: var(--accent-soft); }
+  /* a site's outline is drawn like the other places' around it, so it does not read as where you are */
+  .scene-svg .nb.site .c-wall, .scene-svg .nb.site .c-door, .scene-svg .nb.site .c-door-closed, .scene-svg .nb.site .c-bound { opacity: .5; }
   .site-mk { display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
     border: 2px solid var(--ink); border-radius: 50%; background: var(--panel); color: var(--ink); cursor: pointer; z-index: 6; box-shadow: var(--shadow); }
   .site-mk:hover { border-color: var(--accent); color: var(--accent); }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2 — 2026-12-16
+
+- A site's outline on the map (a village) is drawn at the same strength as the other places around it, so it no longer looks like the place you are in.
+
 ## 0.12.1 — 2026-12-16
 
 - **Moves between maps are animated too.** Going into a place drawn on the map you are on (from Main Street into the inn, from the vale into the village) zooms the map into it while the place's own plan fades in and settles. Coming back out zooms out of it. A move between places that are not drawn on each other's maps (down the cave mouth, a search) cross-fades. All of it takes about half a second, and none of it runs when the system asks for reduced motion.
