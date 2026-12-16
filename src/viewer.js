@@ -888,6 +888,7 @@ export function mount(element, options = {}) {
     const hidden = side.visibility === "hidden";
     const meta = [
       NATURES[p.nature] || p.nature,
+      typeof p.length === "string" && p.length ? p.length : null,
       dir ? dir.label : null,
       CLOSURES[p.closure],
       p.lock ? t("lock: {0}", check(p.lock)) : null,
@@ -1124,8 +1125,15 @@ export function mount(element, options = {}) {
     return {
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
-      // the label goes on the room's own cell nearest its middle (a ring's middle is not in it)
-      centre: fl.length ? (() => { const [mx, my] = mean(fl); return fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b)); })() : [0, 0],
+      // the label goes on the room's own cell nearest its middle (a ring's middle is not in it); a
+      // site's icon at the middle of its footprint, where its cells meet, when that is in it (§7.4, OWF 0.13)
+      centre: fl.length ? (() => {
+        const [mx, my] = mean(fl);
+        const near = fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b));
+        if (!(room.site && room.footprint && !room.shape && versionAtLeast("0.13") && fl.length > 1)) return near;
+        const inCell = ([px, py]) => (sh.hex ? Math.hypot(px - mx, py - my) <= C / Math.sqrt(3) + C * 1e-3 : Math.abs(px - mx) <= C / 2 + 1e-6 && Math.abs(py - my) <= C / 2 + 1e-6);
+        return fl.some(inCell) ? [mx, my] : near;
+      })() : [0, 0],
       box: fl.length ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
       cellsOf, edgesOf, legend, mean, cells: fl,
     };
@@ -1255,6 +1263,11 @@ export function mount(element, options = {}) {
   // keeps its view
   function setScene(s) {
     const same = SCENE.loc === s.loc && SCENE.kind === s.kind;
+    // moving to another place drawn on the same map: the view glides there from where it was
+    const was = SCENE.loc && get(SCENE.loc), now = get(s.loc);
+    const glide = !same && SCENE.kind === "plan" && s.kind === "plan" && SCENE.box && SCENE.scale && SCENE.angle === s.angle
+      && was?.origin && now?.origin && mapIdOf(was) === mapIdOf(now) && (was.level ?? null) === (now.level ?? null)
+      ? { cx: SCENE.box.cx + SCENE.pan[0], cy: SCENE.box.cy + SCENE.pan[1], scale: SCENE.scale } : null;
     const before = { kind: SCENE.kind, scale: SCENE.scale, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
     Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null }, s);
     if (!same) {
@@ -1268,7 +1281,33 @@ export function mount(element, options = {}) {
         if (w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94) SCENE.zoom = before.scale / sceneScales(r).base;
       }
     }
-    fitScene();
+    fitScene(undefined, glide);
+  }
+
+  // a passage whose two ends are on this plan but apart (a tunnel running a mile under the hills):
+  // three dots on the line between them, with its length beside the middle one (§8.9, OWF 0.13).
+  // They say the ends are joined, not where it goes
+  function apartDots(drawn) {
+    const geoOf = new Map(drawn.map(({ r, g }) => [r.id, { r, g }]));
+    const done = new Set(), out = [];
+    for (const { r, g } of drawn) {
+      for (const [glyph, id] of Object.entries(r.legend || {})) {
+        const p = get(id);
+        if (p?.type !== "passage" || done.has(p.id)) continue;
+        const o = geoOf.get(p.a === r.id ? p.b : p.a);
+        const og = o && DMShape.glyphFor(o.r.legend, p.id);
+        if (!og) continue;
+        done.add(p.id);
+        const [ax, ay] = g.mean(g.cellsOf.get(glyph) || []), [bx, by] = o.g.mean(o.g.cellsOf.get(og) || []);
+        if (!Number.isFinite(ax + ay + bx + by) || Math.hypot(bx - ax, by - ay) <= SCENE_C * 1.8) continue;
+        const len = typeof p.length === "string" && p.length ? p.length : "";
+        const tip = `<b>${esc(nameOf(p))}</b><br>${esc(nameOf(get(p.a)))} ↔ ${esc(nameOf(get(p.b)))}${len ? `<br>${esc(len)}` : ""}`;
+        const hidden = stillHidden(p) ? " check" : "";
+        for (const k of [0.25, 0.5, 0.75])
+          out.push(`<span class="mk apart t-passage${hidden}" data-ax="${ax + (bx - ax) * k}" data-ay="${ay + (by - ay) * k}" data-tip="${esc(tip)}" aria-label="${esc(`${nameOf(p)}${len ? `, ${len}` : ""}`)}">${k === 0.5 && len ? `<span class="apart-len">${esc(len)}</span>` : ""}</span>`);
+      }
+    }
+    return out.join("");
   }
 
   // the room in the centre of the screen, the other rooms of its parent around it, markers on the
@@ -1292,7 +1331,7 @@ export function mount(element, options = {}) {
         <g class="here-room">${here.body}</g>
         ${groupLabelSvg([...around, { r: loc, g: here }])}
       </g></svg>
-      <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
+      <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside])}</div>
       <div class="plan-tip" hidden></div>`;
     setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box), ...others.map((a) => a.g.box), ...outside.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
     renderLevels();
@@ -1333,7 +1372,7 @@ export function mount(element, options = {}) {
         ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         ${groupLabelSvg(parts)}
       </g></svg>
-      <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
+      <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts)}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens filling the plan area, on the place the party comes from; zooming out shows all of it
     const from = CAME_FROM && parts.find(({ r }) => isWithin(CAME_FROM, r.id));
@@ -1548,7 +1587,12 @@ export function mount(element, options = {}) {
   }
 
   // draws the view: centred on the place, moved by the pan, at the zoom
-  function fitScene(from) {
+  let GLIDE = null; // the glide under way: { raf, loc, from, to, t0, ms }
+  function fitScene(from, glide) {
+    // a glide under way to this place goes on to where the view now is (the panel beside it may have
+    // changed its size); anything else stops it
+    const going = GLIDE && GLIDE.loc === SCENE.loc && from === undefined && !glide ? GLIDE : null;
+    if (GLIDE && !going) { cancelAnimationFrame(GLIDE.raf); GLIDE = null; }
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (!svg || !SCENE.box) return updateViewButtons();
     const r = byId("plan").getBoundingClientRect();
@@ -1557,12 +1601,39 @@ export function mount(element, options = {}) {
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom));
     const scale = (SCENE.scale = base * SCENE.zoom);
     if (SCENE.home) SCENE.pan = homePan(r, scale);
-    const w = r.width / scale, h = r.height / scale;
     const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
-    svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
-    svg.style.setProperty("--px", `${1 / scale}`); // one screen pixel, in plan units
+    const view = (x, y, k) => {
+      const w = r.width / k, h = r.height / k;
+      svg.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
+      svg.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
+    };
     byId("plan").classList.toggle("far-small", SCENE.kind !== "graph" && scale * SCENE_C < FAR_MIN_PX);
     updateViewButtons(min, max);
+    if (going) { going.to = { cx, cy, scale }; going.view = view; return; }
+    view(cx, cy, scale);
+    // a glide from the view before (another place on the same map): fast, eased in and out, with
+    // the scale eased in its logarithm so that a zoom feels even
+    if (glide && from === undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) {
+      applyAngle(svg, SCENE.angle);
+      const dist = Math.hypot(glide.cx - cx, glide.cy - cy) * scale;
+      const G = (GLIDE = { loc: SCENE.loc, from: glide, to: { cx, cy, scale }, t0: performance.now(), ms: Math.max(280, Math.min(560, 240 + dist / 4)), view });
+      const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+      const step = (t) => {
+        if (GLIDE !== G) return;
+        const k = Math.min(1, (t - G.t0) / G.ms), e = ease(k), { from: a, to: b } = G;
+        G.view(a.cx + (b.cx - a.cx) * e, a.cy + (b.cy - a.cy) * e, Math.exp(Math.log(a.scale) + (Math.log(b.scale) - Math.log(a.scale)) * e));
+        placeMarks();
+        if (k < 1) G.raf = requestAnimationFrame(step); else { GLIDE = null; declutter(); }
+      };
+      view(glide.cx, glide.cy, glide.scale);
+      placeMarks();
+      declutter();
+      G.raf = requestAnimationFrame(step);
+      // where frames are not drawn (a page in the background), the view still ends where it should
+      setTimeout(() => { if (GLIDE === G) { cancelAnimationFrame(G.raf); GLIDE = null; G.view(G.to.cx, G.to.cy, G.to.scale); placeMarks(); declutter(); } }, G.ms + 200);
+      return;
+    }
     if (from !== undefined) spin(svg, from, SCENE.angle, () => { placeMarks(); declutter(); }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
   }
 

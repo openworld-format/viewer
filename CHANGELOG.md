@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 — 2026-12-16
+
+For OWF 0.13. Needs openworld-core 0.6.
+
+- **Moving between places glides.** Going to another place drawn on the same map moves the view there quickly, eased in and out, so you see where you went. It still keeps the zoom when the new place fits on the screen.
+- **Ends that are apart.** A passage whose two ends are on one plan but not side by side (a tunnel running a mile under the hills) is drawn as three dots between them, with its `length` beside the middle one. Its card says how long it is.
+- A site covering several cells has its icon and name at the middle of its footprint, where its cells meet.
+
 ## 0.11.0 — 2026-12-16
 
 For OWF 0.12. Needs openworld-core 0.6.
