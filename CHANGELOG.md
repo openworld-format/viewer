@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 — 2026-12-16
+
+For OWF 0.12. Needs openworld-core 0.6.
+
+- **Groups and their parts.** A group is drawn on its parent's map through its parts. Its name is written once over each stretch of unnamed parts, moving aside when another name is in the way, and the edges between parts of one group are drawn fainter. An unnamed part goes by its group's name, told apart where it has to be: "The Greywood · north-west", and "The Vale Road · west, by The Sheepwalks" when two parts lie the same way. An unnamed part with no description shows its group's.
+- Going to a group puts the party in the part beside where it is, else the nearest part. The way through open ground is found across the whole map, through groups.
+- **Footprints.** A site covering several cells is drawn on all of them, with its icon on the cell nearest its middle.
+- A passage whose direction is written is drawn on that side of its cell, inside a room as well as on its edge. A way into a place that is not on the map (a cave under the fells) is drawn with that place's name.
+- Hovering a place beside the one you are in shows its ground and how it moves: "Forest · difficult ground", impassable ground in red, and "partly deep water" where some of its cells differ.
+- The places around the one you are in are drawn at half opacity, visited or not, and the edges between places more faintly.
+
 ## 0.10.0 — 2026-12-16
 
 For OWF 0.11. Needs openworld-core 0.5.

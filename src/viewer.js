@@ -303,25 +303,37 @@ export function mount(element, options = {}) {
   // a site with an origin and no shape stands on one cell of its parent's grid (SPEC §7.4, OWF 0.9)
   const isSiteMark = (o) => !!o && o.type === "location" && !o.shape && !!o.site && !!o.origin;
   let BYID = null; // the index being read, for shapes asked while it is built
+  // a group's places are parts of it, placed on its parent's map (SPEC §7.7, OWF 0.12)
+  const isGroupRaw = (o) => !!o && o.type === "location" && o.group === true;
+  // the place whose grid a placed location's origin is on: its parent, or through groups the nearest
+  // ancestor that is not a group
+  function mapIdOf(o) {
+    const all = BYID || W?.byId;
+    let p = all?.get(o?.parent);
+    for (let n = 0; isGroupRaw(p) && n < 50; n++) p = all.get(p.parent);
+    return p?.id ?? null;
+  }
   function gridHex(pid) {
     const all = BYID || W?.byId;
     const P = all?.get(pid);
     if (P?.shape) return DMShape.parse(P.shape).hex;
-    for (const o of all?.values() || []) if (o.parent === pid && o.shape && o.origin) return DMShape.parse(o.shape).hex;
+    for (const o of all?.values() || []) if (o.origin && (o.shape || o.footprint) && mapIdOf(o) === pid) return DMShape.parse(o.shape ?? o.footprint).hex;
     return false;
   }
+  // a site covers its footprint (OWF 0.12), else one cell
   const shapeOf = (o) => {
     if (!o?.shape && !isSiteMark(o)) return null;
-    if (!SHAPES.has(o.id)) SHAPES.set(o.id, DMShape.parse(o.shape ?? DMShape.siteText(gridHex(o.parent), o.origin.y)));
+    if (!SHAPES.has(o.id)) SHAPES.set(o.id, DMShape.parse(o.shape ?? o.footprint ?? DMShape.siteText(gridHex(mapIdOf(o)), o.origin.y)));
     return SHAPES.get(o.id);
   };
   // settles a corner door by the other end's cell, when both rooms are placed on one grid; a passage
   // into a site on one cell beside the room, by the edge they share
   function acrossOf(byId, p, end) {
     const here = byId.get(p[end]), there = byId.get(p[end === "a" ? "b" : "a"]);
-    if (here?.origin && there && !(there.origin && there.parent === here.parent))
-      for (let o = there, n = 0; o && n < 50; o = byId.get(o.parent), n++) if (o.parent === here.parent && isSiteMark(o)) return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(o), o.origin, ".");
-    if (!here?.origin || !there?.origin || !there.shape || here.parent !== there.parent || (here.level ?? null) !== (there.level ?? null)) return null;
+    const map = here?.origin ? mapIdOf(here) : null;
+    if (here?.origin && there && !(there.origin && mapIdOf(there) === map))
+      for (let o = there, n = 0; o && n < 50; o = byId.get(o.parent), n++) if (o.origin && mapIdOf(o) === map && isSiteMark(o)) return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(o), o.origin, ".");
+    if (!here?.origin || !there?.origin || !there.shape || mapIdOf(there) !== map || (here.level ?? null) !== (there.level ?? null)) return null;
     return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(there), there.origin, DMShape.glyphFor(there.legend, p.id));
   }
 
@@ -397,8 +409,58 @@ export function mount(element, options = {}) {
       const t = o.text.replace(/\s+/g, " ").trim();
       return tr("Document “{0}”", t.length > 48 ? `${t.slice(0, 46)}…` : t);
     }
+    if (o.type === "location") { const g = namedGroup(o); if (g) return g.name; }
     return TYPE_LABELS[o.type] || o.id;
   }
+  // groups and their parts (SPEC §7.7, OWF 0.12)
+  const isGroup = (o) => isGroupRaw(o) && versionAtLeast("0.12");
+  const groupOf = (o) => { const p = o?.parent ? get(o.parent) : null; return isGroup(p) ? p : null; };
+  const groupsOf = (o) => { const out = []; for (let g = groupOf(o); g && out.length < 50; g = groupOf(g)) out.push(g); return out; };
+  const namedGroup = (o) => groupsOf(o).find((g) => g.name) || null;
+  /** a part with no name of its own: it goes by its group's name */
+  const isPart = (o) => !!o && o.type === "location" && !o.name && !!namedGroup(o);
+  // the centres of a placed location's cells, on its map
+  function cellsOnMap(o) {
+    const sh = shapeOf(o), out = [];
+    if (!sh || !o.origin) return out;
+    for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) if (sh.inside(x, y)) { const [cx, cy] = sh.centre(x, y); out.push([cx + o.origin.x, cy + o.origin.y * sh.rowH]); }
+    return out;
+  }
+  // where a part lies in its group (§13.9): a compass direction from the group's middle, and when
+  // another part of it lies the same way, the named place beside it ("north-west, by Fernside")
+  const WHERE = new Map();
+  function compassIn(o) {
+    const g = namedGroup(o), all = g ? placedKids(g.id).flatMap(cellsOnMap) : [], mine = cellsOnMap(o);
+    if (!all.length || !mine.length) return "";
+    const m = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+    const [[ax, ay], [bx, by]] = [m(all), m(mine)], dx = bx - ax, dy = by - ay;
+    if (Math.hypot(dx, dy) < 1) return t("middle");
+    const deg = (Math.atan2(dx, -dy) * 180) / Math.PI + 90 * orientQ(o.id);
+    return t(DIRS[COMPASS[mod(Math.round(deg / 45), 8)]].label);
+  }
+  function whereIn(o) {
+    if (WHERE.has(o.id)) return WHERE.get(o.id);
+    const g = namedGroup(o);
+    if (!g) return "";
+    // every part of the group at once, so that no two get the same words
+    const parts = placedKids(g.id).filter((p) => isPart(p) && namedGroup(p) === g);
+    const compass = new Map(parts.map((p) => [p.id, compassIn(p)]));
+    const taken = new Set();
+    for (const p of parts) {
+      const c = compass.get(p.id);
+      if (!parts.some((q) => q !== p && compass.get(q.id) === c)) { WHERE.set(p.id, c); taken.add(c); continue; }
+      // the places beside it, outside the group or of note in it, the longest shared edge first
+      const by = [...new Set((CORE?.neighbours(p.id) || []).map((n) => ({ n, q: get(n.id) }))
+        .filter(({ q }) => q && !(isPart(q) && namedGroup(q) === g)).sort((x, y) => y.n.edges.length - x.n.edges.length).map(({ q }) => nameOf(q)))];
+      let label = by.map((name) => t("{0}, by {1}", c, name)).find((l) => !taken.has(l));
+      for (let i = 2; !label; i++) if (!taken.has(`${c} (${i})`)) label = `${c} (${i})`;
+      WHERE.set(p.id, label);
+      taken.add(label);
+    }
+    return WHERE.get(o.id) ?? compassIn(o);
+  }
+  /** a name that tells a part apart from the other parts of its group: "The Greywood · north-east" */
+  const partLabel = (o) => (isPart(o) ? `${nameOf(o)} · ${whereIn(o)}` : nameOf(o));
 
   function ancestors(id) {
     const out = [];
@@ -473,7 +535,7 @@ export function mount(element, options = {}) {
 
   // a shell you can only be inside one of: access: passages, with locations inside
   const isHub = (o) => o?.access === "passages" && kids(o.id).some((c) => c.type === "location");
-  const goLink = (id, label) => `<button class="link" data-go="${esc(id)}">${esc(label ?? nameOf(get(id)))}</button>`;
+  const goLink = (id, label) => `<button class="link" data-go="${esc(id)}">${esc(label ?? partLabel(get(id)))}</button>`;
 
   // ---------- play state ----------
   // Kept by the host page (options.state and onChange), or else in this browser (localStorage), per
@@ -796,8 +858,8 @@ export function mount(element, options = {}) {
   function destLabel(id, fromId) {
     const o = get(id);
     const parent = o?.parent ? get(o.parent) : null;
-    if (parent && !isWithin(fromId, parent.id)) return `${nameOf(parent)}: ${nameOf(o)}`;
-    return nameOf(o);
+    if (parent && !isGroup(parent) && !isWithin(fromId, parent.id)) return `${nameOf(parent)}: ${partLabel(o)}`;
+    return partLabel(o);
   }
 
   // which containers a move leaves and enters: cave -> crypte leaves the village (and the auberge in it)
@@ -921,6 +983,8 @@ export function mount(element, options = {}) {
   // opening in the floor (stairs, trapdoor) or a passage the plan does not place
   function doorEdge(room, p) {
     const end = p.a === room.id ? "a" : "b";
+    const cp = CORE?.get(p.id);
+    if (cp?.type === "passage") return CORE.wallEdge(cp, end);
     const sh = shapeOf(room), up = W.inherit(room.id, "orientation")?.up;
     // from 0.6, stairs and the like going up or down are in the floor, even against a wall (§8.7)
     if (versionAtLeast("0.6") && FLOOR_NATURES.has(p.nature) && ["up", "down"].includes(p[`side_${end}`]?.direction)) return null;
@@ -964,9 +1028,13 @@ export function mount(element, options = {}) {
     const legend = room.legend || {};
     const terrain = room.terrain || {};
     // edges shared with an unbounded neighbour, both sides unbounded: boundaries, not walls (§8.3, OWF 0.10)
-    const bound = new Set((CORE?.neighbours(room.id) || []).flatMap((n) => n.edges.map((e) => `${e.x},${e.y},${e.dir}`)));
-    // what the ground is (§7.6): its colour from OWF 0.10, and from 0.11 how it moves, drawn over it
-    const ground = versionAtLeast("0.10") && room.ground ? room.ground : null;
+    const nbAt = new Map();
+    for (const n of CORE?.neighbours(room.id) || []) for (const e of n.edges) nbAt.set(`${e.x},${e.y},${e.dir}`, n.id);
+    // between two parts of one group the boundary is fainter (§7.7, OWF 0.12)
+    const myGroup = groupOf(room)?.id;
+    // what the ground is (§7.6): its colour from OWF 0.10, and from 0.11 how it moves, drawn over it;
+    // a part without one has its group's
+    const ground = versionAtLeast("0.10") ? (CORE?.groundOf(room.id) ?? room.ground ?? null) : null;
     const doorOf = new Map(); // glyph -> door edge
     const lookOf = new Map(); // glyph -> how the passage is drawn
     const leafOf = new Map(); // glyph -> draws the opened door's leaf (one end only, when both are on one plan)
@@ -976,7 +1044,7 @@ export function mount(element, options = {}) {
       doorOf.set(g, doorEdge(room, p));
       lookOf.set(g, passageLook(p));
       const other = get(p.a === room.id ? p.b : p.a);
-      leafOf.set(g, p.a === room.id || !(other?.origin && room.origin && other.parent === room.parent && DMShape.glyphFor(other.legend, p.id)));
+      leafOf.set(g, p.a === room.id || !(other?.origin && room.origin && mapIdOf(other) === mapIdOf(room) && DMShape.glyphFor(other.legend, p.id)));
     }
     // what a cell's ground is: a terrain kind, or a road (from 0.5, "_", §8.2)
     const road = versionAtLeast("0.5");
@@ -996,7 +1064,7 @@ export function mount(element, options = {}) {
       const [best] = [...n].sort((p, q) => q[1] - p[1]);
       return best && best[1] * 2 >= plain ? best[0] : null;
     };
-    const floor = [], solid = [], walls = [], bounds = [], doors = [], fl = [];
+    const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [];
     const closedDoors = [], leaves = [], secrets = [];
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
@@ -1019,11 +1087,12 @@ export function mount(element, options = {}) {
       fl.push(c);
       if (g !== "." && !terrain[g] && g in legend) push(cellsOf, g, c);
       for (const dir of sh.dirs) {
-        if (sh.inside(...sh.step(x, y, dir))) continue;
+        // a passage can be on an inner side, when its written direction puts it there (OWF 0.12)
+        if (sh.inside(...sh.step(x, y, dir)) && doorOf.get(g) !== dir) continue;
         const e = sh.edge(x, y, dir);
         const [ax, ay] = P([e[0], e[1]]), [bx, by] = P([e[2], e[3]]);
-        const open = bound.has(`${x},${y},${dir}`);
-        if (doorOf.get(g) !== dir) { (open ? bounds : walls).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
+        const nb = nbAt.get(`${x},${y},${dir}`), open = !!nb;
+        if (doorOf.get(g) !== dir) { (!open ? walls : myGroup && groupOf(get(nb))?.id === myGroup ? inner : bounds).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
         const look = lookOf.get(g);
         // an opening on a boundary is the boundary itself (§8.9)
@@ -1053,22 +1122,22 @@ export function mount(element, options = {}) {
       }
     }
     return {
-      body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
+      body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
       // the label goes on the room's own cell nearest its middle (a ring's middle is not in it)
       centre: fl.length ? (() => { const [mx, my] = mean(fl); return fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b)); })() : [0, 0],
       box: fl.length ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
-      cellsOf, edgesOf, legend, mean,
+      cellsOf, edgesOf, legend, mean, cells: fl,
     };
   }
 
   // the other places under the same parent that have a plan and a position, on the same level:
   // drawn around this one
-  const placedKids = (P) => kids(P).filter((o) => o.type === "location" && !o.template && (o.shape || isSiteMark(o)) && o.origin);
+  const placedKids = (P) => kids(P).flatMap((o) => (o.type !== "location" || o.template ? [] : isGroup(o) ? placedKids(o.id) : (o.shape || isSiteMark(o)) && o.origin ? [o] : []));
   const sameLevel = (a, b) => (a.level ?? null) === (b.level ?? null);
   function neighbours(room) {
     if (!room.origin || !room.parent) return [];
-    return placedKids(room.parent).filter((o) => o.id !== room.id && sameLevel(o, room));
+    return placedKids(mapIdOf(room)).filter((o) => o.id !== room.id && sameLevel(o, room));
   }
   // what lies around the building a room is in: the places beside it on its own parent's plan, in
   // the building's frame (so they line up with its rooms)
@@ -1076,18 +1145,48 @@ export function mount(element, options = {}) {
     const P = get(room.parent);
     // a site on one cell has its own grid, not its parent's: nothing lines up around it
     if (!room.origin || !P?.origin || !P.parent || isSiteMark(P)) return [];
-    return placedKids(P.parent).filter((o) => o.id !== P.id && sameLevel(o, P))
+    return placedKids(mapIdOf(P)).filter((o) => o.id !== P.id && sameLevel(o, P))
       .map((o) => ({ ...o, origin: { x: o.origin.x - P.origin.x, y: o.origin.y - P.origin.y } }));
   }
   // a site's icon over its cells (SPEC §7.4)
   const siteMark = (r, [x, y]) => r.site ? `<button class="site-mk" data-ax="${x}" data-ay="${y}" data-go="${esc(r.id)}" data-tip="${esc(`<b>${esc(nameOf(r))}</b>`)}" aria-label="${esc(nameOf(r))}">${icon(ICONS[`site-${r.site}`] ? `site-${r.site}` : "site-village")}</button>` : "";
+
+  // a group's name once over each stretch of its unnamed parts (SPEC §7.7, OWF 0.12): [{ G, at }]
+  function groupLabels(list) {
+    const byGroup = new Map();
+    for (const it of list) if (isPart(it.r)) { const G = namedGroup(it.r); if (!byGroup.has(G.id)) byGroup.set(G.id, []); byGroup.get(G.id).push(it); }
+    const out = [];
+    for (const [gid, items] of byGroup) {
+      const of = new Map(items.map((i) => [i.r.id, i])), seen = new Set();
+      for (const it of items) {
+        if (seen.has(it.r.id)) continue;
+        const run = [], queue = [it];
+        seen.add(it.r.id);
+        while (queue.length) {
+          const x = queue.pop();
+          run.push(x);
+          for (const n of CORE.neighbours(x.r.id)) if (of.has(n.id) && !seen.has(n.id)) { seen.add(n.id); queue.push(of.get(n.id)); }
+        }
+        const pts = run.flatMap((x) => x.g.cells);
+        if (!pts.length) continue;
+        const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+        // its cells from the middle out: the first is where the name goes, the others where it may
+        // move to when another name is in the way (declutter)
+        const byNear = [...pts].sort((p, q) => (p[0] - mx) ** 2 + (p[1] - my) ** 2 - ((q[0] - mx) ** 2 + (q[1] - my) ** 2));
+        const step = Math.max(1, Math.floor(byNear.length / 8));
+        out.push({ G: get(gid), at: byNear[0], alts: byNear.filter((_, i) => i && i % step === 0).slice(0, 8) });
+      }
+    }
+    return out;
+  }
+  const groupLabelSvg = (list) => `<g class="grp-labels">${groupLabels(list).map(({ G, at: [x, y], alts }) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label grp-label" x="${x}" y="${y}" data-at="${x},${y}" data-alts="${alts.map((p) => p.join(",")).join(";")}" text-anchor="middle" dominant-baseline="middle">${esc(short(nameOf(G), 28))}</text></g>`).join("")}</g>`;
 
   // ---------- levels stacked on one grid (SPEC §8.6, from OWF 0.8) ----------
   // A place's levels, from the bottom up, when it declares them; the rooms of the other levels are
   // drawn faded behind the level shown, or not at all with "only this level".
   const levelsOf = (P) => { const ls = get(P)?.levels; return Array.isArray(ls) && ls.length > 1 ? ls : null; };
   const LEVEL_VIEW = { only: true, inside: new Map() }; // inside: place id -> the level key shown
-  function otherLevels(room, P = room.parent) {
+  function otherLevels(room, P = mapIdOf(room)) {
     if (!levelsOf(P) || LEVEL_VIEW.only) return [];
     return placedKids(P).filter((o) => o.id !== room?.id && room && !sameLevel(o, room));
   }
@@ -1115,7 +1214,7 @@ export function mount(element, options = {}) {
   function renderLevels() {
     const nav = byId("levels");
     let P = null, current = null;
-    if (SCENE.kind === "plan") { const r = get(SCENE.loc); if (r?.origin && levelsOf(r.parent)) { P = r.parent; current = r.level; } }
+    if (SCENE.kind === "plan") { const r = get(SCENE.loc); if (r?.origin && levelsOf(mapIdOf(r))) { P = mapIdOf(r); current = r.level; } }
     else if (SCENE.kind === "inside" && levelsOf(SCENE.loc)) { P = SCENE.loc; current = LEVEL_VIEW.inside.get(P) ?? startLevel(P); }
     if (!P) { nav.hidden = true; nav.innerHTML = ""; return; }
     nav.hidden = false;
@@ -1187,12 +1286,13 @@ export function mount(element, options = {}) {
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${box.cx}" data-cy="${box.cy}">
-        ${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site ? "" : label(r, g.centre)}</g>`).join("")}
+        ${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site ? "" : label(r, g.centre)}</g>`).join("")}
+        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
+        ${groupLabelSvg([...around, { r: loc, g: here }])}
       </g></svg>
-      <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.parent) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
+      <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}</div>
       <div class="plan-tip" hidden></div>`;
     setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box), ...others.map((a) => a.g.box), ...outside.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
     renderLevels();
@@ -1204,7 +1304,15 @@ export function mount(element, options = {}) {
   function placedInside(loc) {
     if (levelsOf(loc.id) && placedKids(loc.id).length) return placedKids(loc.id);
     const rooms = kids(loc.id).filter((o) => o.type === "location" && !o.template);
-    return rooms.length && rooms.every((r) => (r.shape || isSiteMark(r)) && r.origin) ? rooms : null;
+    if (!versionAtLeast("0.12")) return rooms.length && rooms.every((r) => (r.shape || isSiteMark(r)) && r.origin) ? rooms : null;
+    // from OWF 0.12: through groups (§7.7); a place not on the map, entered from one that is (a cave
+    // under a hill), is drawn as that entrance
+    const placed = placedKids(loc.id);
+    if (!placed.length) return null;
+    const onMap = (id) => placed.some((r) => isWithin(id, r.id));
+    const ok = rooms.every((r) => placed.includes(r) || (isGroup(r) && placedKids(r.id).length)
+      || W.passages.some((p) => (isWithin(p.a, r.id) && onMap(p.b)) || (isWithin(p.b, r.id) && onMap(p.a))));
+    return ok ? placed : null;
   }
   function renderInside(loc, rooms) {
     // stacked levels: the one shown, the others faded behind it
@@ -1222,7 +1330,8 @@ export function mount(element, options = {}) {
       <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
         ${base ? `<g class="inside-base">${base.body}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site ? "" : label(r, g.centre)}</g>`).join("")}
+        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
+        ${groupLabelSvg(parts)}
       </g></svg>
       <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}</div>
       <div class="plan-tip" hidden></div>`;
@@ -1322,15 +1431,18 @@ export function mount(element, options = {}) {
   function farMarks(room, geo, parentId) {
     const out = [];
     const q = viewQ(room.id);
+    const drawn = parentId ? placedKids(parentId) : [];
     for (const x of parentId ? exitsOf(room.id) : []) {
-      if (isWithin(x.other, parentId)) continue; // between siblings: the plan shows it
+      if (drawn.some((r) => isWithin(x.other, r.id))) continue; // between places drawn here: the plan shows it
       const g = DMShape.glyphFor(geo.legend, x.p.id);
       if (!g) continue;
       const edges = geo.edgesOf.get(g);
       const [ax, ay] = geo.mean(edges?.length ? edges : geo.cellsOf.get(g) || [[0, 0]]);
       const tr = transition(x.from, x.other).text;
       const tip = `→ ${destLabel(x.other, x.from)}${tr ? ` — ${tr}` : ""}`;
-      out.push(`<button class="mk far xo t-passage${x.side.visibility === "hidden" ? " check" : ""}" data-ax="${ax}" data-ay="${ay}" data-go="${esc(x.other)}" data-tip="${esc(`<b>${esc(nameOf(x.p))}</b><br>${esc(tip)}`)}" aria-label="${esc(tip)}">${exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)}</button>`);
+      // a way into a place that is not drawn on this map (a cave under the fells) says where it goes
+      const into = isWithin(x.other, parentId) ? transition(x.from, x.other).entered[0] || get(x.other) : null;
+      out.push(`<button class="mk far xo t-passage${x.side.visibility === "hidden" ? " check" : ""}${into ? " xo-in" : ""}" data-ax="${ax}" data-ay="${ay}" data-go="${esc(x.other)}" data-tip="${esc(`<b>${esc(nameOf(x.p))}</b><br>${esc(tip)}`)}" aria-label="${esc(tip)}">${exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)}${into ? `<span class="xo-label">${esc(nameOf(into))}</span>` : ""}</button>`);
     }
     if (hasPlaces(room.id)) return out.join(""); // a place with places inside: its outline and name only
     for (const [g, pts] of geo.cellsOf) {
@@ -1345,8 +1457,21 @@ export function mount(element, options = {}) {
   }
 
   // hovering another room: what is in it, titles only
+  // its kind of ground and how it moves, and the other kinds on some of its cells (OWF 0.11)
+  function groundTip(r) {
+    if (!versionAtLeast("0.11")) return "";
+    const k = CORE.kind(CORE.groundOf(r.id));
+    const label = (x) => (x.name === x.key && KIND_LABEL[x.key] ? t(KIND_LABEL[x.key]) : x.name);
+    const sh = shapeOf(r), drawn = new Set(sh ? sh.rows.join("") : "");
+    const partly = [...new Set(Object.entries(r.terrain || {}).filter(([g]) => drawn.has(g)).map(([, v]) => v))]
+      .filter((v) => v !== k?.key && v !== "road").map((v) => CORE.kind(v)).filter(Boolean);
+    if (!k && !partly.length) return "";
+    const main = k ? `${label(k)} · ${t(MOVES_LABEL[k.moves])}` : "";
+    const extra = partly.length ? t("partly {0}", partly.map((x) => label(x).toLowerCase()).join(", ")) : "";
+    return `<div class="tip-kind kind-${esc(k?.moves || "open")}">${esc([main, extra].filter(Boolean).join(", "))}</div>`;
+  }
   function roomTip(r) {
-    const name = `<b>${esc(nameOf(r))}</b>`;
+    const name = `<b>${esc(nameOf(r))}</b>${groundTip(r)}`;
     if (hasPlaces(r.id)) return name;
     const things = sortObjects(kids(r.id).filter((o) => o.type !== "location" && o.type !== "passage" && !o.template));
     return things.length
@@ -1397,13 +1522,29 @@ export function mount(element, options = {}) {
   // names that would overlap on screen: the later ones are hidden (they show on hover)
   function declutter() {
     const kept = [];
-    ROOT.querySelectorAll("#plan .nb-label").forEach((el) => {
+    const hits = (r) => kept.some((k) => r.left < k.right + 4 && r.right + 4 > k.left && r.top < k.bottom && r.bottom > k.top);
+    // a group's name (OWF 0.12) may move to another of its cells, and goes before the names of places
+    const moveTo = (el, x, y) => {
+      el.setAttribute("x", x); el.setAttribute("y", y);
+      const g = el.parentElement;
+      g.dataset.cx = x; g.dataset.cy = y;
+      const tf = g.getAttribute("transform");
+      if (tf) g.setAttribute("transform", tf.replace(/rotate\(([^ )]+)[^)]*\)/, (m, a) => `rotate(${a} ${x} ${y})`));
+    };
+    const labels = [...ROOT.querySelectorAll("#plan .nb-label")];
+    labels.sort((a, b) => b.classList.contains("grp-label") - a.classList.contains("grp-label"));
+    for (const el of labels) {
       el.style.visibility = "";
-      const r = el.getBoundingClientRect();
-      if (!r.width) return;
-      const hit = kept.some((k) => r.left < k.right + 4 && r.right + 4 > k.left && r.top < k.bottom && r.bottom > k.top);
-      if (hit) el.style.visibility = "hidden"; else kept.push(r);
-    });
+      const spots = el.dataset.at ? [el.dataset.at, ...(el.dataset.alts ? el.dataset.alts.split(";") : [])].map((p) => p.split(",")) : [null];
+      let placed = false;
+      for (const at of spots) {
+        if (at) moveTo(el, ...at);
+        const r = el.getBoundingClientRect();
+        if (!r.width) { placed = true; break; }
+        if (!hits(r)) { kept.push(r); placed = true; break; }
+      }
+      if (!placed) { if (spots[0]) moveTo(el, ...spots[0]); el.style.visibility = "hidden"; }
+    }
   }
 
   // draws the view: centred on the place, moved by the pan, at the zoom
@@ -1608,9 +1749,9 @@ export function mount(element, options = {}) {
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
-    if (PLAY.game && !isHub(loc) && !VISITED.has(locId)) { VISITED.add(locId); savePlay(); }
+    if (PLAY.game && !isHub(loc) && !isGroup(loc) && !VISITED.has(locId)) { VISITED.add(locId); savePlay(); }
     byId("breadcrumb").innerHTML = [...ancestors(locId), loc]
-      .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(nameOf(a))}</b>` : goLink(a.id)))
+      .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(partLabel(a))}</b>` : goLink(a.id)))
       .join('<span class="sep">›</span>');
 
     const hub = isHub(loc);
@@ -1626,17 +1767,22 @@ export function mount(element, options = {}) {
     // the room itself
     const all = kids(locId);
     const inside = all.filter((o) => o.type === "location");
-    const objects = sortObjects(all.filter((o) => o.type !== "location" && o.type !== "passage"));
+    // a part also holds what its groups hold: the Greywood's encounter table, in every part of it
+    const groups_ = groupsOf(loc);
+    const objects = sortObjects([...all, ...groups_.flatMap((g) => kids(g.id))].filter((o) => o.type !== "location" && o.type !== "passage"));
     const derived = derivedExits(locId);
     const clueIn = [locId, ...all.map((o) => o.id)].flatMap((t) => (W.clueTargets.get(t) || []).map((c) => ({ c, t })));
     const tags = (loc.tags || []).map((t) => `<span class="chip">${esc(t)}</span>`).join("");
     // its kind of ground (OWF 0.11, §7.6): its name and how it moves, and what the world says of it
-    const kind = versionAtLeast("0.11") && loc.ground ? CORE.kind(loc.ground) : null;
+    const kind = versionAtLeast("0.11") && CORE.groundOf(locId) ? CORE.kind(CORE.groundOf(locId)) : null;
+    // an unnamed part with no text of its own has its group's (OWF 0.12)
+    const G = isPart(loc) && !loc.description ? namedGroup(loc) : null;
     const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
       + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
-    const head = `<h2>${esc(nameOf(loc))}</h2>
+    const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2>
       ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
-      ${md(loc.description)}
+      ${md(loc.description || G?.description)}
+      ${G?.notes ? `<div class="notes">${md(G.notes)}</div>` : ""}
       ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
       ${loc.notes ? `<div class="notes">${md(loc.notes)}</div>` : ""}
       ${kind?.notes ? `<div class="notes kind-notes">${md(kind.notes)}</div>` : ""}`;
@@ -1659,7 +1805,7 @@ export function mount(element, options = {}) {
       onPlan = [...exits.map(exitItem), ...objects.map(objItem)];
       offPlan = [];
       const child = (c) => {
-        if (!isHub(c)) return `<button class="child" data-go="${esc(c.id)}">${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}</button>`;
+        if (!isHub(c)) return `<button class="child" data-go="${esc(c.id)}">${esc(partLabel(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}</button>`;
         // a hub: clicking it walks in through its entrance, not into an in-between space
         const ways = entrancesFrom(c.id, locId);
         const label = `${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}`;
@@ -1677,11 +1823,11 @@ export function mount(element, options = {}) {
     // a neighbour whose ground is impassable (OWF 0.11) is listed, but the party cannot walk into it
     const around = CORE.neighbours(locId).map((n) => {
       const blocked = CORE.movesOn(n.id) === "impassable";
-      return `<button class="child open-nb${blocked ? " nb-blocked" : ""}" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(nameOf(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}${blocked ? ` · ${t("impassable")}` : ""}</span></button>`;
+      return `<button class="child open-nb${blocked ? " nb-blocked" : ""}" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(partLabel(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}${blocked ? ` · ${t("impassable")}` : ""}</span></button>`;
     });
     rest += around.length ? `<h3>${t("Open ground around")}</h3><div class="children">${around.join("")}</div>` : "";
     const side = byId("side");
-    side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;
+    side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${isGroup(loc) ? `<div class="hub-banner">${t("A group of places: the party is always in one of its parts, and its parts without a name go by its name.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;
     side.querySelectorAll("ol.seq").forEach(markNext);
     byId("detail").innerHTML = onPlan.length
       ? `<h3>${t(planned ? "On the plan" : "Here")}</h3><p class="detail-hint">${t(planned ? "Click a marker to open its card." : "Click a line to open its card.")}</p>${groups(onPlan)}`
@@ -1780,6 +1926,7 @@ export function mount(element, options = {}) {
   const takeWay = ({ p, end }) => goThrough(`${p.id}:${end === "a" ? "b" : "a"}`, p[end]);
   let WAYS = [];
   function arrive(toId) {
+    if (isGroup(get(toId))) { const to = CORE.arrive(toId, HERE); if (to && to !== toId) return arrive(to); }
     const Y = get(toId), F = get(HERE);
     if (!Y || !F || Y.type !== "location") return go(toId);
     const hub = isHub(Y) || isSiteMark(Y);
@@ -2006,7 +2153,7 @@ export function mount(element, options = {}) {
   // the tree of places (the Places menu): each place, its places inside, folded but for the way to here
   function treeHtml(id) {
     const sub = kids(id).filter((c) => c.type === "location" && !c.template);
-    const link = `<button class="link" data-go="${esc(id)}" data-tree="${esc(id)}">${esc(nameOf(get(id)))}</button>`;
+    const link = `<button class="link" data-go="${esc(id)}" data-tree="${esc(id)}">${esc(partLabel(get(id)))}</button>`;
     return sub.length ? `<li><details data-tree-of="${esc(id)}"><summary>${link}</summary><ul>${sub.map((c) => treeHtml(c.id)).join("")}</ul></details></li>` : `<li>${link}</li>`;
   }
   function markTree(locId) {
@@ -2023,12 +2170,13 @@ export function mount(element, options = {}) {
     W = w;
     CORE = readWorld(world);
     BYID = null;
+    WHERE.clear();
     loadPlay();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template);
     byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
     byId("jump-list").innerHTML = locs
-      .map((l) => `<option value="${esc(nameOf(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
+      .map((l) => `<option value="${esc(partLabel(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
     // the place to open, unless the address names one
     if (OPT.start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(OPT.start)}`);
     route();

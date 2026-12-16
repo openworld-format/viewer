@@ -449,7 +449,16 @@
   /* a kind the world declares with a colour of its own (OWF 0.11): its colour, a little darker at night */
   .c-g-own { fill-opacity: .55; }
   /* boundaries between open ground (SPEC §8.3): thin and alike everywhere */
-  .scene-svg .c-bound, .map-svg .c-bound { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .scene-svg .c-bound, .map-svg .c-bound { fill: none; stroke: var(--ink); stroke-opacity: .05; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  .scene-svg .c-bound.c-inner, .map-svg .c-bound.c-inner { stroke-opacity: .025; stroke-dasharray: 2 4; }
+  .scene-svg .grp-labels { pointer-events: none; }
+  .scene-svg .grp-label { font-style: italic; letter-spacing: .02em; }
+  h2 .h-where { font-weight: 400; color: var(--quiet); font-size: .8em; }
+  .plan-tip .tip-kind { font-size: 12px; color: var(--quiet); }
+  .plan-tip .tip-kind.kind-impassable { color: #c0392b; font-weight: 600; }
+  .mk.far.xo.xo-in { opacity: .8; overflow: visible; }
+  .mk.far .xo-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; white-space: nowrap;
+    font-size: 11px; font-weight: 600; color: var(--ink); text-shadow: 0 0 3px var(--bg, #fff), 0 0 3px var(--bg, #fff); pointer-events: none; }
   .open-nb .nb-dirs { margin-right: 6px; color: var(--accent); font-weight: 600; }
   .open-nb.nb-blocked { opacity: .6; }
   .chip.kind { border-style: dashed; }
@@ -459,8 +468,8 @@
   .hatch-line { stroke: var(--c-hatch); stroke-width: .9; }
   .cross-bg { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
   .cross-line { stroke: var(--c-cross); stroke-width: .7; }
-  .scene-svg .nb { opacity: .45; cursor: pointer; }
-  .scene-svg .nb.unvisited { opacity: .2; }
+  .scene-svg .nb { opacity: .5; cursor: pointer; }
+  .scene-svg .nb.unvisited { opacity: .5; }
   .scene-svg .nb.visited { opacity: .7; }
   .scene-svg .nb.visited .c-floor { fill: var(--read-soft); }
   .scene-svg .nb.visited .c-wall, .map-svg .room-plan.visited .c-wall { stroke: var(--read); stroke-width: 4.5px; }

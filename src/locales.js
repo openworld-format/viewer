@@ -102,6 +102,9 @@ const fr = {
   "Locked: {0}.": "À déverrouiller : {0}.", "Barred: {0}.": "À débarrer : {0}.",
   "Not found yet from this side: {0}.": "Pas encore découvert de ce côté : {0}.",
   "Trap not dealt with: {0}.": "Piège à régler : {0}.",
+  // groups and their parts (OWF 0.12), kinds of ground on hover
+  middle: "milieu", "partly {0}": "en partie {0}", "{0}, by {1}": "{0}, près de {1}",
+  "A group of places: the party is always in one of its parts, and its parts without a name go by its name.": "Un ensemble de lieux : le groupe est toujours dans l’une de ses parties, et celles qui n’ont pas de nom portent le sien.",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };
