@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.1 — 2026-12-17
+
+- **Fitting.** Zooming out ends with everything drawn in view and centred. The view refits whenever the plan area changes size, not only the window (a preview that lays the viewer out after it starts). Moving to another place keeps the zoom only when the new place still fills a good part of the screen at it; otherwise it opens fitted.
+- "Back to this place" is offered after zooming with the − and + buttons too, and goes back to the opening zoom as well as the opening place.
+- The current room's name is shown on its own plan, along its top edge.
+- On a phone the plan comes first, then the levels and the legend, then the text and the cards.
+- An NPC's card shows its stat block (its `catalog` reference).
+- Creatures and items always show their number, "1 × Gray Ooze" included.
+- An exit's card says where you arrive: "You enter Brackenford › The Green", the place itself included.
+- A hub (a building entered through its doors) and a group are no longer ticked as visited on the plans and the graph when a room inside them was visited. They are never visited as such.
+
 ## 0.13.0 — 2026-12-16
 
 - Moving the plan by hand (drag, wheel, two fingers) and drawing the ground now come from [openworld-map](https://github.com/openworld-format/map), which the editor shares. Nothing changes on screen.

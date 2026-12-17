@@ -661,6 +661,12 @@ export function mount(element, options = {}) {
     svg.querySelectorAll("[data-spin]").forEach((g) => g.setAttribute("transform", `rotate(${a} ${g.dataset.cx} ${g.dataset.cy})`));
     svg.querySelectorAll("[data-upright]").forEach((g) => g.setAttribute("transform", `rotate(${-a} ${g.dataset.cx} ${g.dataset.cy})`));
   }
+  // the current room's own name, on its plan: along its top edge, inside, so it stays clear of the
+  // markers in the middle
+  function hereLabel(loc, g, C) {
+    const x = (g.box.x0 + g.box.x1) / 2, y = g.box.y0 + C * 0.5;
+    return `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label here-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${esc(short(nameOf(loc), 28))}</text></g>`;
+  }
   function fitBox({ cx, cy, w, h }, a, minW = 0, minH = 0) {
     const odd = mod(Math.round(a / 90), 2) === 1;
     const W2 = Math.max(odd ? h : w, minW), H2 = Math.max(odd ? w : h, minH);
@@ -690,7 +696,7 @@ export function mount(element, options = {}) {
     switch (o.type) {
       case "mob":
         parts.push(`<ul>${(o.creatures || []).map((c) =>
-          `<li>${c.count && c.count > 1 ? `${c.count} × ` : ""}${esc(c.name)}${c.catalog ? ` <span class="kv">${esc(c.catalog)}</span>` : ""}</li>`).join("")}</ul>`);
+          `<li>${c.count || 1} × ${esc(c.name)}${c.catalog ? ` <span class="kv">${esc(c.catalog)}</span>` : ""}</li>`).join("")}</ul>`);
         parts.push(md(o.behavior));
         if (o.from) parts.push(`<div class="kv">${t("template:")} ${esc(nameOf(get(o.from)))}</div>`);
         if (kids(o.id).length) parts.push(`<div class="kv">${t("They carry what is listed below: it is the party's once they are defeated.")}</div>`);
@@ -698,7 +704,7 @@ export function mount(element, options = {}) {
       case "loot": {
         const coins = o.coins ? Object.entries(o.coins).filter(([, v]) => v).map(([k, v]) => `${v} ${t(COINS[k] || k)}`).join(", ") : "";
         parts.push(`<ul>${(o.items || []).map((i) =>
-          `<li>${i.quantity && i.quantity > 1 ? `${i.quantity} × ` : ""}${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
+          `<li>${i.quantity || 1} × ${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
         parts.push(kv("container", esc(o.container)));
         break;
       }
@@ -707,7 +713,7 @@ export function mount(element, options = {}) {
         if (o.targets?.length) parts.push(`<div class="kv">${t("points to:")} ${o.targets.map((t) => goTarget(t)).join(", ")}</div>`);
         break;
       case "npc":
-        parts.push(kv("role", esc(o.role)), kv("attitude", esc(ATTITUDES[o.attitude] || o.attitude)));
+        parts.push(kv("role", esc(o.role)), kv("attitude", esc(ATTITUDES[o.attitude] || o.attitude)), kv("stat block", esc(o.catalog)));
         if (o.personality) parts.push(`<div class="kv">${t("personality:")}</div>${md(o.personality)}`);
         if (o.goals) parts.push(`<div class="kv">${t("goals:")}</div>${md(o.goals)}`);
         break;
@@ -852,10 +858,10 @@ export function mount(element, options = {}) {
     const a = [...ancestors(fromId), get(fromId)], b = [...ancestors(toId), get(toId)];
     let i = 0;
     while (i < a.length && i < b.length && a[i].id === b[i].id) i++;
-    const left = a.slice(i, -1), entered = b.slice(i, -1);
+    const left = a.slice(i, -1), entered = b.slice(i, -1), into = b.slice(i);
     return {
       left: left[0] || null, entered,
-      text: [left.length ? t("You leave {0}", nameOf(left[0])) : "", entered.length ? t("You enter {0}", entered.map(nameOf).join(" › ")) : ""].filter(Boolean).join(" · "),
+      text: [left.length ? t("You leave {0}", nameOf(left[0])) : "", into.length ? t("You enter {0}", into.map(nameOf).join(" › ")) : ""].filter(Boolean).join(" · "),
     };
   }
 
@@ -1263,8 +1269,12 @@ export function mount(element, options = {}) {
         && before.grid === JSON.stringify(gridOf(SCENE.loc) ?? null);
       if (comparable && r.width && r.height) {
         const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
-        if (w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94) SCENE.zoom = before.scale / sceneScales(r).base;
+        // the same zoom as before when the place fits at it, and is not lost in the middle of the screen
+        const fits = w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94;
+        const seen = w * before.scale >= r.width * 0.3 || h * before.scale >= r.height * 0.3;
+        if (fits && seen) SCENE.zoom = before.scale / sceneScales(r).base;
       }
+      SCENE.zoom0 = SCENE.zoom;
     }
     // moving to a place on another map: a zoom through it, from the plan as it was (viewer 0.12.1)
     const through = !same && !glide && PREV && PREV.loc !== s.loc ? PREV : null;
@@ -1309,14 +1319,17 @@ export function mount(element, options = {}) {
     const angle = -90 * (PLAY.rot || 0);
     const box = boxOf(here.box);
     const showSeen = PLAY.game || VISITED.size > 0;
-    const seen = (r) => [...VISITED].some((v) => isWithin(v, r.id));
+    const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
+    // hubs and groups are never visited as such: neither ticked nor faded
+    const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${box.cx}" data-cy="${box.cy}">
-        ${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
+        ${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
+        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         <g class="here-room">${here.body}</g>
+        ${isPart(loc) ? "" : hereLabel(loc, here, C)}
         ${groupLabelSvg([...around, { r: loc, g: here }])}
       </g></svg>
       <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside])}</div>
@@ -1351,13 +1364,15 @@ export function mount(element, options = {}) {
     const base = loc.shape ? roomGeometry({ ...loc, origin: { x: 0, y: 0 } }, SCENE_C) : null;
     const full = boxOf(unionOf([...parts, ...others, ...(base ? [{ g: base }] : [])].map((p) => p.g.box)));
     const showSeen = PLAY.game || VISITED.size > 0;
-    const seen = (r) => [...VISITED].some((v) => isWithin(v, r.id));
+    const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
+    // hubs and groups are never visited as such: neither ticked nor faded
+    const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
     const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
     byId("plan").innerHTML = `<svg class="scene-svg inside-svg" preserveAspectRatio="xMidYMid meet">
       <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
         ${base ? `<g class="inside-base">${base.body}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${showSeen ? (seen(r) ? " visited" : " unvisited") : ""}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
+        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
         ${groupLabelSvg(parts)}
       </g></svg>
       <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts)}</div>
@@ -1540,6 +1555,16 @@ export function mount(element, options = {}) {
     const lx = Math.max(0, w / 0.94 - r.width / scale) / 2, ly = Math.max(0, h / 0.94 - r.height / scale) / 2;
     return [Math.max(-lx, Math.min(lx, x)), Math.max(-ly, Math.min(ly, y))];
   }
+  // the view kept on what is drawn: all of it in the middle when it fits on the screen, else no
+  // empty space past its edges (zooming out of a room ends on the whole plan, centred)
+  function keepOnFull([x, y], r, scale) {
+    if (SCENE.kind !== "plan" || !SCENE.full) return [x, y];
+    const a = (SCENE.angle * Math.PI) / 180, fx = SCENE.full.cx - SCENE.box.cx, fy = SCENE.full.cy - SCENE.box.cy;
+    const dx = fx * Math.cos(a) - fy * Math.sin(a), dy = fx * Math.sin(a) + fy * Math.cos(a);
+    const [, , fw, fh] = fitBox(SCENE.full, SCENE.angle);
+    const keep = (v, d, size, view) => (size <= view ? d : Math.max(d - (size - view) / 2, Math.min(d + (size - view) / 2, v)));
+    return [keep(x, dx, fw / 0.94, r.width / scale), keep(y, dy, fh / 0.94, r.height / scale)];
+  }
   // where the view opens, at this scale: on the focus as it is turned, else on the middle
   function homePan(r, scale) {
     if (!SCENE.focus) return [0, 0];
@@ -1624,8 +1649,10 @@ export function mount(element, options = {}) {
     if (!r.width || !r.height) return;
     const { base, min, max } = sceneScales(r);
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom));
+    if (SCENE.zoom0 !== undefined) SCENE.zoom0 = Math.max(min, Math.min(max, SCENE.zoom0));
     const scale = (SCENE.scale = base * SCENE.zoom);
     if (SCENE.home) SCENE.pan = homePan(r, scale);
+    SCENE.pan = keepOnFull(SCENE.pan, r, scale);
     const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
     const viewOf = (el) => (x, y, k) => {
       const w = r.width / k, h = r.height / k;
@@ -1722,14 +1749,14 @@ export function mount(element, options = {}) {
     SCENE.zoom = z;
     fitScene();
   }
-  function recentre() { SCENE.home = true; fitScene(); }
+  function recentre() { SCENE.home = true; SCENE.zoom = SCENE.zoom0 ?? 1; fitScene(); }
 
   function updateViewButtons(min = 1, max = 1) {
     const live = !!SCENE.box && !!ROOT.querySelector("#plan .scene-svg");
     const set = (sel, off) => ROOT.querySelectorAll(sel).forEach((b) => (b.disabled = off));
     set('[data-pzoom="1"]', !live || SCENE.zoom >= max - 1e-6);
     set('[data-pzoom="-1"]', !live || SCENE.zoom <= min + 1e-6);
-    set("[data-recentre]", !live || SCENE.home);
+    set("[data-recentre]", !live || (SCENE.home && Math.abs(SCENE.zoom - (SCENE.zoom0 ?? 1)) < 1e-6));
   }
 
   // dragging the plan moves the view; a drag is not a click. Two fingers zoom, and move it too
@@ -2233,9 +2260,9 @@ export function mount(element, options = {}) {
     });
     const nodes = graph.nodes.map((n) => {
       const [x, y] = at(n.id);
-      const seen = [...VISITED].some((v) => isWithin(v, n.id));
+      const seen = !isHub(n) && !isGroup(n) && [...VISITED].some((v) => isWithin(v, n.id));
       const cls = ["node", n.id === focus || n.id === HERE ? "here" : "", isHub(n) ? "shell" : "", n.id === level.id ? "level" : "",
-        showSeen ? (seen ? "visited" : "unvisited") : "", n.visibility === "hidden" ? "hidden" : ""].filter(Boolean).join(" ");
+        showSeen && !isHub(n) && !isGroup(n) ? (seen ? "visited" : "unvisited") : "", n.visibility === "hidden" ? "hidden" : ""].filter(Boolean).join(" ");
       return `<g class="${cls}" data-go="${esc(n.id)}"${n.id === HERE ? "" : ` data-nb="${esc(n.id)}"`}><g data-upright data-cx="${x}" data-cy="${y}">
         <rect x="${x - NW / 2}" y="${y - NH / 2}" width="${NW}" height="${NH}" rx="8"/>
         <text x="${x}" y="${y + 5}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${esc(short(nameOf(n), 20))}</text>
@@ -2347,8 +2374,12 @@ export function mount(element, options = {}) {
     highlight(ev.target.closest(".item[data-item]")?.dataset.item || null, false);
   });
   let resizeTimer = null;
-  on(window, "resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { fitScene(); }, 80); });
-  CLEANUP.push(() => clearTimeout(resizeTimer));
+  // the plan's own size: it changes with the window, and also when the page lays it out after the
+  // viewer starts (in a preview opening, say), or changes the panels around it
+  const refit = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { fitScene(); }, 80); };
+  const planSize = typeof ResizeObserver === "function" ? new ResizeObserver(refit) : null;
+  if (planSize) planSize.observe(byId("plan")); else on(window, "resize", refit);
+  CLEANUP.push(() => { clearTimeout(resizeTimer); planSize?.disconnect(); });
   on(ROOT, "change", (ev) => {
     if (ev.target.id === "game") {
       PLAY.game = ev.target.checked;

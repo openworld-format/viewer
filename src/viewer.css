@@ -465,6 +465,7 @@
   .scene-svg .nb.visited .c-floor { fill: var(--read-soft); }
   .scene-svg .nb.visited .c-wall, .map-svg .room-plan.visited .c-wall { stroke: var(--read); stroke-width: 4.5px; }
   .scene-svg .nb.visited .nb-label { fill: var(--read); }
+  .scene-svg .here-label { fill: var(--accent); font-weight: 700; }
   .scene-svg .nb:hover { opacity: .75; }
   /* rooms of the other levels (OWF 0.8): faint, behind the level shown */
   .scene-svg .nb.other-level { opacity: .14; }
@@ -585,6 +586,12 @@
     .stage.planned .levels[hidden] { display: none; }
     .levels ol { flex-direction: row-reverse; flex-wrap: wrap; }
     .levels-title, .levels-only { margin: 0; }
+    /* the plan first, then its levels, then the text and the cards */
+    .stage.planned { display: flex; flex-direction: column; }
+    .stage.planned .plan-area { order: -2; flex: none; }
+    .stage.planned .levels { order: -1; }
+    /* the legend after the levels, in the page, rather than over them */
+    .stage.planned .legend { position: static; order: -1; align-self: flex-start; margin: 8px 10px 0; }
   }
 
   /* Pins: places the host page marks (the party…), drawn over the plans and the graph */
