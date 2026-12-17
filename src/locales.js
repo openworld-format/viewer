@@ -67,7 +67,7 @@ const fr = {
   open: "ouverte", "template:": "modèle :",
   "They carry what is listed below: it is the party's once they are defeated.": "Sur eux : ce qui est listé dessous. Il revient au groupe quand ils sont vaincus.",
   "points to:": "mène à :",
-  role: "rôle", attitude: "attitude", "personality:": "personnalité :", "goals:": "objectifs :",
+  role: "rôle", attitude: "attitude", "stat block": "profil", "personality:": "personnalité :", "goals:": "objectifs :",
   trigger: "déclencheur", detect: "détection", disarm: "désamorçage", save: "sauvegarde", damage: "dégâts",
   "not armed at the start": "pas armé au départ", resets: "se réarme", when: "quand", repeats: "se répète",
   "in order, one entry each time": "dans l’ordre, une entrée à chaque fois", die: "dé", form: "forme", hours: "horaires",
