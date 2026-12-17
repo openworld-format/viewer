@@ -1628,6 +1628,39 @@ export function mount(element, options = {}) {
     return fits[0]?.[1] || null;
   }
 
+  // how the plan in svg `A` (at place `a`) lines up with the one in svg `B` (at place `b`), both in
+  // their viewBox units and turned the same way: B = k·A + (dx, dy), or null when they do not.
+  // Through the places both draw, the largest first, if a second one agrees; else through the
+  // outline of one place on the other's plan, matched to everything the other plan draws.
+  function lineUp(A, a, B, b) {
+    const drawn = (svg, here) => {
+      const m = new Map([...svg.querySelectorAll("[data-nb]")].map((el) => [el.dataset.nb, el]));
+      const h = svg.querySelector(".here-room");
+      if (h && here) m.set(here, h);
+      return m;
+    };
+    const inA = drawn(A, a), inB = drawn(B, b);
+    const pairs = [...inA.keys()].filter((id) => inB.has(id))
+      .map((id) => [boxIn(A, inA.get(id)), boxIn(B, inB.get(id))]).filter(([p, q]) => p && q && p.w > 0 && q.w > 0)
+      .sort(([p], [q]) => q.w * q.h - p.w * p.h);
+    const fit = (p, q) => {
+      const k = Math.sqrt((q.w * q.h) / (p.w * p.h));
+      return { k, dx: q.cx - k * p.cx, dy: q.cy - k * p.cy };
+    };
+    if (pairs.length) {
+      const m = fit(...pairs[0]);
+      const agrees = ([p, q]) => Math.hypot(m.k * p.cx + m.dx - q.cx, m.k * p.cy + m.dy - q.cy) < 0.05 * Math.max(q.w, q.h) + 1e-6;
+      if (pairs.length === 1 || pairs.slice(1).some(agrees)) return m;
+    }
+    // the place entered, drawn on the map left (a village on the vale, a building on its street)
+    const all = (svg) => boxIn(svg, svg.querySelector(":scope > g"));
+    const into = holderIn(A, b, a), outOf = !into && holderIn(B, a, b);
+    const p = into ? boxIn(A, into) : outOf ? all(A) : null, q = into ? all(B) : outOf ? boxIn(B, outOf) : null;
+    if (!p || !q || !p.w || !q.w) return null;
+    const k = Math.min(q.w / p.w, q.h / p.h);
+    return { k, dx: q.cx - k * p.cx, dy: q.cy - k * p.cy };
+  }
+
   let GLIDE = null; // the move under way: { raf, loc, from, to, t0, ms, view, old }
   function endGlide(G) {
     if (G.old) { G.old.svg.remove(); byId("plan")?.classList.remove("moving"); }
@@ -1670,28 +1703,26 @@ export function mount(element, options = {}) {
       // another place on the same map: a glide, fast, eased in and out, with the scale eased in its
       // logarithm so that a zoom feels even
       if (glide && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) start = glide;
-      // a place on another map: the plan before zooms into the place entered (or out of the place
-      // left) and fades, while the new one settles from that place, as through a doorway
+      // a place on another map. The two plans are lined up wherever they can be, so the move is one
+      // camera: through the places both draw (the village around the chapel's nave), else the place
+      // entered over its outline on the map left (or the place left over its outline on the new one).
+      // The camera glides from where the old view looked to the new view, the old plan following it
+      // and fading out. Plans with nothing in common cross-fade where they are.
       if (through) {
         const oldSvg = through.svg;
         oldSvg.classList.add("plan-leaving");
-        oldSvg.removeAttribute("data-spin");
         svg.after(oldSvg);
+        applyAngle(svg, SCENE.angle);
         const [ox, oy, ow, oh] = oldSvg.getAttribute("viewBox").split(/\s+/).map(Number);
-        const k0 = r.width / ow, a = { cx: ox + ow / 2, cy: oy + oh / 2, scale: k0 };
-        const fill = (b) => Math.min(r.width / Math.max(b.w, 1e-6), r.height / Math.max(b.h, 1e-6)) * 0.9;
-        const into = holderIn(oldSvg, SCENE.loc, through.loc);
-        const outOf = !into && holderIn(svg, through.loc, SCENE.loc);
-        const bIn = into && boxIn(oldSvg, into), bOut = outOf && boxIn(svg, outOf);
-        if (bIn) {
-          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { cx: bIn.cx, cy: bIn.cy, scale: Math.max(fill(bIn), k0 * 1.6) } };
-          start = { cx, cy, scale: scale * 0.6 };
-        } else if (bOut) {
-          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { ...a, scale: k0 * 0.6 } };
-          start = { cx: bOut.cx, cy: bOut.cy, scale: Math.max(fill(bOut), scale * 1.6) };
+        const a = { cx: ox + ow / 2, cy: oy + oh / 2, scale: r.width / ow };
+        const map = lineUp(oldSvg, through.loc, svg, SCENE.loc);
+        if (map) {
+          const { k, dx, dy } = map;
+          start = { cx: k * a.cx + dx, cy: k * a.cy + dy, scale: a.scale / k };
+          old = { svg: oldSvg, view: viewOf(oldSvg), follow: (v) => ({ cx: (v.cx - dx) / k, cy: (v.cy - dy) / k, scale: v.scale * k }) };
         } else {
-          old = { svg: oldSvg, view: viewOf(oldSvg), from: a, to: { ...a, scale: k0 * 1.15 } };
-          start = { cx, cy, scale: scale * 0.88 };
+          start = { cx, cy, scale };
+          old = { svg: oldSvg, view: viewOf(oldSvg), follow: () => a, short: true };
         }
         byId("plan").classList.add("moving");
       }
@@ -1699,18 +1730,17 @@ export function mount(element, options = {}) {
     if (start) {
       applyAngle(svg, SCENE.angle);
       const dist = Math.hypot(start.cx - cx, start.cy - cy) * scale;
-      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old ? 480 : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
+      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old?.short ? 260 : old ? Math.max(420, Math.min(720, 380 + Math.abs(Math.log(start.scale / scale)) * 120 + dist / 6)) : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
       const frame = (k) => {
         const e = easeInOut(k), v = lerpView(G.from, G.to, e);
         G.view(v.cx, v.cy, v.scale);
         if (G.old) {
-          const o = lerpView(G.old.from, G.old.to, e);
+          const o = G.old.follow(v);
           G.old.view(o.cx, o.cy, o.scale);
-          // the old plan fades out over the middle of the move, the new one in
-          const f = Math.max(0, Math.min(1, (k - 0.15) / 0.6));
+          // the old plan, on top, fades out over the middle of the move and uncovers the new one,
+          // drawn in full under it: what both draw does not flicker
+          const f = Math.max(0, Math.min(1, (k - 0.1) / 0.65));
           G.old.svg.style.opacity = String(1 - f);
-          const svgNow = ROOT.querySelector("#plan .scene-svg");
-          if (svgNow) svgNow.style.opacity = String(f);
         } else placeMarks();
       };
       const step = (t) => {

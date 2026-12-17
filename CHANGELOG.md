@@ -2,6 +2,7 @@
 
 ## 0.13.1 — 2026-12-17
 
+- **Moves between maps are one camera.** Going into a building, a room on another plan or a village, and back out, lines the two plans up (through the places both draw, else through the place's outline on the other map) and glides the view from where it was to the new place. The old plan follows the camera and fades over the new one, so the street and houses both show stay where they are. Before, the old map zoomed in and faded while the new one grew from the middle on its own, which looked like being carried somewhere else. Plans with nothing in common cross-fade quickly, without zooming.
 - **Fitting.** Zooming out ends with everything drawn in view and centred. The view refits whenever the plan area changes size, not only the window (a preview that lays the viewer out after it starts). Moving to another place keeps the zoom only when the new place still fills a good part of the screen at it; otherwise it opens fitted.
 - "Back to this place" is offered after zooming with the − and + buttons too, and goes back to the opening zoom as well as the opening place.
 - The current room's name is shown on its own plan, along its top edge.
