@@ -1114,7 +1114,7 @@ export function mount(element, options = {}) {
       // site's icon at the middle of its footprint, where its cells meet, when that is in it (§7.4, OWF 0.13)
       centre: fl.length ? (() => {
         const [mx, my] = mean(fl);
-        const near = fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b));
+        const near = fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b), fl[0]);
         if (!(room.site && room.footprint && !room.shape && versionAtLeast("0.13") && fl.length > 1)) return near;
         const inCell = ([px, py]) => (sh.hex ? Math.hypot(px - mx, py - my) <= C / Math.sqrt(3) + C * 1e-3 : Math.abs(px - mx) <= C / 2 + 1e-6 && Math.abs(py - my) <= C / 2 + 1e-6);
         return fl.some(inCell) ? [mx, my] : near;
@@ -1556,7 +1556,7 @@ export function mount(element, options = {}) {
       const g = el.parentElement;
       g.dataset.cx = x; g.dataset.cy = y;
       const tf = g.getAttribute("transform");
-      if (tf) g.setAttribute("transform", tf.replace(/rotate\(([^ )]+)[^)]*\)/, (m, a) => `rotate(${a} ${x} ${y})`));
+      if (tf) g.setAttribute("transform", tf.replace(/rotate\(([^ )]+)(?: [^)]*)?\)/, (m, a) => `rotate(${a} ${x} ${y})`));
     };
     const labels = [...ROOT.querySelectorAll("#plan .nb-label")];
     labels.sort((a, b) => b.classList.contains("grp-label") - a.classList.contains("grp-label"));
