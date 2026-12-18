@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.3 — 2026-12-18
+
+- **Security: a world could run code in the page.** A few values the format defines as numbers or fixed words (how many creatures or items, a passage's nature and length, an object's type) were written into the page without being escaped, so a hostile file could carry a script. They are now escaped, and a place whose origin is not two whole numbers is not placed. Update if your page opens files from other people.
+
 ## 0.13.2 — 2026-12-18
 
 - The list of neighbours the party can walk into is headed "Opens on to" instead of "Open ground around": it is read in caverns as well as in fields and streets.
