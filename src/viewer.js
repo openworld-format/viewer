@@ -696,7 +696,7 @@ export function mount(element, options = {}) {
     switch (o.type) {
       case "mob":
         parts.push(`<ul>${(o.creatures || []).map((c) =>
-          `<li>${c.count || 1} × ${esc(c.name)}${c.catalog ? ` <span class="kv">${esc(c.catalog)}</span>` : ""}</li>`).join("")}</ul>`);
+          `<li>${esc(c.count || 1)} × ${esc(c.name)}${c.catalog ? ` <span class="kv">${esc(c.catalog)}</span>` : ""}</li>`).join("")}</ul>`);
         parts.push(md(o.behavior));
         if (o.from) parts.push(`<div class="kv">${t("template:")} ${esc(nameOf(get(o.from)))}</div>`);
         if (kids(o.id).length) parts.push(`<div class="kv">${t("They carry what is listed below: it is the party's once they are defeated.")}</div>`);
@@ -704,7 +704,7 @@ export function mount(element, options = {}) {
       case "loot": {
         const coins = o.coins ? Object.entries(o.coins).filter(([, v]) => v).map(([k, v]) => `${v} ${t(COINS[k] || k)}`).join(", ") : "";
         parts.push(`<ul>${(o.items || []).map((i) =>
-          `<li>${i.quantity || 1} × ${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
+          `<li>${esc(i.quantity || 1)} × ${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
         parts.push(kv("container", esc(o.container)));
         break;
       }
@@ -765,7 +765,7 @@ export function mount(element, options = {}) {
     if (nested.length) parts.push(`<div class="nested${o.type === "event" ? " summoned" : ""}">${sortObjects(nested).map(renderObject).join("")}</div>`);
 
     const cls = ["obj", `t-${o.type}`, hidden ? "is-hidden" : "", isDone(o) ? "done" : "", flagged(`${o.id}:found`) ? "found" : ""].filter(Boolean).join(" ");
-    return `<div class="${cls}" id="obj-${esc(o.id)}" data-id="${esc(o.id)}">
+    return `<div class="${esc(cls)}" id="obj-${esc(o.id)}" data-id="${esc(o.id)}">
       <div class="obj-head">${typeIcon(o.type)}<span class="obj-type">${esc(TYPE_LABELS[o.type] || o.type)}</span>
         ${o.name ? `<span class="obj-name">${esc(o.name)}</span>` : ""}${visibilityChips(o)}${flagBoxes(objectFlags(o))}</div>
       ${parts.join("")}
@@ -785,7 +785,7 @@ export function mount(element, options = {}) {
 
   function entryText(e) {
     const mob = e.mob ? get(e.mob) : null;
-    const mobText = mob ? `${esc(nameOf(mob))} (${(mob.creatures || []).map((c) => `${c.count || 1} × ${esc(c.name)}`).join(", ")})` : "";
+    const mobText = mob ? `${esc(nameOf(mob))} (${(mob.creatures || []).map((c) => `${esc(c.count || 1)} × ${esc(c.name)}`).join(", ")})` : "";
     return [mobText, e.text ? inline(e.text) : ""].filter(Boolean).join(" · ");
   }
 
@@ -878,8 +878,8 @@ export function mount(element, options = {}) {
     const dir = DIRS[side.direction];
     const hidden = side.visibility === "hidden";
     const meta = [
-      NATURES[p.nature] || p.nature,
-      typeof p.length === "string" && p.length ? p.length : null,
+      esc(NATURES[p.nature] || p.nature),
+      typeof p.length === "string" && p.length ? esc(p.length) : null,
       dir ? dir.label : null,
       CLOSURES[p.closure],
       p.lock ? t("lock: {0}", check(p.lock)) : null,
@@ -923,7 +923,7 @@ export function mount(element, options = {}) {
       open.get(c.type).push(c);
     }
     return [...open].map(([type, list]) =>
-      `<span class="badge mark mark-${type}" title="${esc(`${PASSAGE_MARKS[type]}: ${list.map(nameOf).join(", ")}`)}">${icon(type)}</span>`).join("");
+      `<span class="badge mark mark-${esc(type)}" title="${esc(`${PASSAGE_MARKS[type]}: ${list.map(nameOf).join(", ")}`)}">${icon(type)}</span>`).join("");
   }
 
   // `anchor`: attributes placing it on the plan; its card then shows in the right column, not on hover
@@ -2327,7 +2327,10 @@ export function mount(element, options = {}) {
     tree.querySelectorAll("[data-tree]").forEach((b) => b.classList.toggle("here", b.dataset.tree === locId));
   }
 
-  function loadWorld(world) {
+  function loadWorld(given) {
+    // where a place is on its map: two whole numbers, or it is not placed (they go into the drawing as they are)
+    const placed = (o) => Number.isInteger(o.origin?.x) && Number.isInteger(o.origin?.y);
+    const world = { ...given, objects: given.objects.map((o) => (o?.origin && !placed(o) ? { ...o, origin: undefined } : o)) };
     const w = indexWorld(world);
     if (!w.root) throw new Error(t("No root location (a location without a parent)."));
     W = w;
