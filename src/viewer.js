@@ -1604,7 +1604,21 @@ export function mount(element, options = {}) {
   let PREV = null;
   function snapshotPlan() {
     const svg = ROOT.querySelector("#plan .scene-svg");
-    PREV = svg && SCENE.loc && SCENE.scale && svg.getAttribute("viewBox") ? { svg: svg.cloneNode(true), loc: SCENE.loc } : null;
+    const texts = () => TEXTS.map(byId).map((el) => ({ el, was: [...el.childNodes].map((n) => n.cloneNode(true)), top: el.scrollTop }));
+    PREV = svg && SCENE.loc && SCENE.scale && svg.getAttribute("viewBox") ? { svg: svg.cloneNode(true), loc: SCENE.loc, texts: texts() } : null;
+  }
+  // what is written around the plan. Through black it waits too: the place left keeps its words until
+  // it is gone, and the new one's come in with its plan
+  const TEXTS = ["breadcrumb", "side", "detail"];
+  function holdTexts(old) {
+    for (const x of old.texts) { x.now = [...x.el.childNodes]; x.el.replaceChildren(...x.was); x.el.scrollTop = x.top; x.el.inert = true; }
+    old.held = true;
+  }
+  function releaseTexts(old) {
+    if (!old.held) return;
+    old.held = false;
+    for (const x of old.texts) { x.el.replaceChildren(...x.now); x.el.scrollTop = 0; x.el.inert = false; }
+    for (const x of old.texts) x.el.querySelector(".flash")?.scrollIntoView({ block: "center" }); // the thing the link names
   }
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const easeInOut = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
@@ -1666,8 +1680,20 @@ export function mount(element, options = {}) {
   function dropOld(G) {
     if (!G.old) return;
     G.old.svg.remove();
+    releaseTexts(G.old);
+    for (const { el } of G.old.texts || []) el.style.opacity = "";
     byId("plan")?.classList.remove("moving", "through-black");
     byId("plan")?.style.removeProperty("--black");
+  }
+  // one step of a move through black: the place left goes dark, with its words; at the darkest the
+  // two change places; the new one comes up. Never both at once.
+  function throughBlack(old, svg, k) {
+    const after = k >= 0.5, dark = Math.min(1, Math.min(k, 1 - k) / 0.42);
+    old.svg.style.opacity = after ? "0" : "1";
+    svg.style.opacity = after ? "" : "0";
+    byId("plan").style.setProperty("--black", String(dark));
+    if (after) releaseTexts(old);
+    for (const { el } of old.texts) el.style.opacity = String(1 - dark);
   }
   function endGlide(G) {
     dropOld(G);
@@ -1729,7 +1755,7 @@ export function mount(element, options = {}) {
           old = { svg: oldSvg, view: viewOf(oldSvg), follow: (v) => ({ cx: (v.cx - dx) / k, cy: (v.cy - dy) / k, scale: v.scale * k }) };
         } else {
           start = { cx, cy, scale };
-          old = { svg: oldSvg, view: viewOf(oldSvg), follow: () => a, black: true };
+          old = { svg: oldSvg, view: viewOf(oldSvg), follow: () => a, black: true, texts: through.texts };
           byId("plan").classList.add("through-black");
         }
         byId("plan").classList.add("moving");
@@ -1747,10 +1773,9 @@ export function mount(element, options = {}) {
           G.old.view(o.cx, o.cy, o.scale);
           // the old plan, on top, fades out over the middle of the move and uncovers the new one,
           // drawn in full under it: what both draw does not flicker
-          const f = G.old.black ? Number(k >= 0.5) : Math.max(0, Math.min(1, (k - 0.1) / 0.65));
+          if (G.old.black) return throughBlack(G.old, svg, k);
+          const f = Math.max(0, Math.min(1, (k - 0.1) / 0.65));
           G.old.svg.style.opacity = String(1 - f);
-          // to black, a moment there while the plans change places, and back
-          if (G.old.black) byId("plan").style.setProperty("--black", String(Math.min(1, Math.min(k, 1 - k) / 0.42)));
         } else placeMarks();
       };
       const step = (t) => {
@@ -1761,6 +1786,8 @@ export function mount(element, options = {}) {
       };
       frame(0);
       if (!old) declutter();
+      // once the new place is written in full, and before anything is painted
+      if (old?.black) queueMicrotask(() => { if (GLIDE === G) holdTexts(old); });
       G.raf = requestAnimationFrame(step);
       // where frames are not drawn (a page in the background), the view still ends where it should
       setTimeout(() => { if (GLIDE === G) { cancelAnimationFrame(G.raf); GLIDE = null; endGlide(G); } }, G.ms + 200);
@@ -2047,6 +2074,7 @@ export function mount(element, options = {}) {
     if (!W) return;
     const h = decodeURIComponent(location.hash.slice(1));
     const [locId, focusId] = h.split("/");
+    if (GLIDE?.old?.black) { const G = GLIDE; GLIDE = null; cancelAnimationFrame(G.raf); endGlide(G); } // the next move starts from a whole place
     snapshotPlan();
     render(locId || W.root.id, focusId);
     PREV = null;

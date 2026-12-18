@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.5 — 2026-12-18
+
+- **Through black, one place at a time.** The place left fades out, then the new one fades in. The new plan was drawn under the old one from the start, so both were seen together, and the texts around it changed at once; they now go and come with their plan.
+
 ## 0.13.4 — 2026-12-18
 
 - **Moving to a place on a map that has nothing in common with this one fades through black**: a portal to another station, a town with no place on the region's map. It was a quick cross-fade, which looked like one more step on the same map. With reduced motion asked for, the plan changes at once, as before.
