@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.4 — 2026-12-18
+
+- **Moving to a place on a map that has nothing in common with this one fades through black**: a portal to another station, a town with no place on the region's map. It was a quick cross-fade, which looked like one more step on the same map. With reduced motion asked for, the plan changes at once, as before.
+- **A world opens on its entry.** When the top place is a shell whose places are reached only through passages (`access: passages`) and it names an `entry`, the world opens there rather than on its overview. The overview is one click away, in the path at the top.
+
 ## 0.13.3 — 2026-12-18
 
 - **Security: a world could run code in the page.** A few values the format defines as numbers or fixed words (how many creatures or items, a passage's nature and length, an object's type) were written into the page without being escaped, so a hostile file could carry a script. They are now escaped, and a place whose origin is not two whole numbers is not placed. Update if your page opens files from other people.

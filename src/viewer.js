@@ -1662,8 +1662,15 @@ export function mount(element, options = {}) {
   }
 
   let GLIDE = null; // the move under way: { raf, loc, from, to, t0, ms, view, old }
+  // the plan left behind goes, and the black with it
+  function dropOld(G) {
+    if (!G.old) return;
+    G.old.svg.remove();
+    byId("plan")?.classList.remove("moving", "through-black");
+    byId("plan")?.style.removeProperty("--black");
+  }
   function endGlide(G) {
-    if (G.old) { G.old.svg.remove(); byId("plan")?.classList.remove("moving"); }
+    dropOld(G);
     G.view(G.to.cx, G.to.cy, G.to.scale);
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (svg) svg.style.opacity = "";
@@ -1674,7 +1681,7 @@ export function mount(element, options = {}) {
     // a move under way to this place goes on to where the view now is (the panel beside it may have
     // changed its size); anything else stops it
     const going = GLIDE && GLIDE.loc === SCENE.loc && from === undefined && !glide && !through ? GLIDE : null;
-    if (GLIDE && !going) { const G = GLIDE; GLIDE = null; cancelAnimationFrame(G.raf); if (G.old) { G.old.svg.remove(); byId("plan")?.classList.remove("moving"); } }
+    if (GLIDE && !going) { const G = GLIDE; GLIDE = null; cancelAnimationFrame(G.raf); dropOld(G); }
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (!svg || !SCENE.box) return updateViewButtons();
     svg.style.opacity = "";
@@ -1707,7 +1714,7 @@ export function mount(element, options = {}) {
       // camera: through the places both draw (the village around the chapel's nave), else the place
       // entered over its outline on the map left (or the place left over its outline on the new one).
       // The camera glides from where the old view looked to the new view, the old plan following it
-      // and fading out. Plans with nothing in common cross-fade where they are.
+      // and fading out. Plans with nothing in common fade through black: the party is somewhere else.
       if (through) {
         const oldSvg = through.svg;
         oldSvg.classList.add("plan-leaving");
@@ -1722,7 +1729,8 @@ export function mount(element, options = {}) {
           old = { svg: oldSvg, view: viewOf(oldSvg), follow: (v) => ({ cx: (v.cx - dx) / k, cy: (v.cy - dy) / k, scale: v.scale * k }) };
         } else {
           start = { cx, cy, scale };
-          old = { svg: oldSvg, view: viewOf(oldSvg), follow: () => a, short: true };
+          old = { svg: oldSvg, view: viewOf(oldSvg), follow: () => a, black: true };
+          byId("plan").classList.add("through-black");
         }
         byId("plan").classList.add("moving");
       }
@@ -1730,7 +1738,7 @@ export function mount(element, options = {}) {
     if (start) {
       applyAngle(svg, SCENE.angle);
       const dist = Math.hypot(start.cx - cx, start.cy - cy) * scale;
-      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old?.short ? 260 : old ? Math.max(420, Math.min(720, 380 + Math.abs(Math.log(start.scale / scale)) * 120 + dist / 6)) : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
+      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old?.black ? 700 : old ? Math.max(420, Math.min(720, 380 + Math.abs(Math.log(start.scale / scale)) * 120 + dist / 6)) : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
       const frame = (k) => {
         const e = easeInOut(k), v = lerpView(G.from, G.to, e);
         G.view(v.cx, v.cy, v.scale);
@@ -1739,8 +1747,10 @@ export function mount(element, options = {}) {
           G.old.view(o.cx, o.cy, o.scale);
           // the old plan, on top, fades out over the middle of the move and uncovers the new one,
           // drawn in full under it: what both draw does not flicker
-          const f = Math.max(0, Math.min(1, (k - 0.1) / 0.65));
+          const f = G.old.black ? Number(k >= 0.5) : Math.max(0, Math.min(1, (k - 0.1) / 0.65));
           G.old.svg.style.opacity = String(1 - f);
+          // to black, a moment there while the plans change places, and back
+          if (G.old.black) byId("plan").style.setProperty("--black", String(Math.min(1, Math.min(k, 1 - k) / 0.42)));
         } else placeMarks();
       };
       const step = (t) => {
@@ -2343,8 +2353,10 @@ export function mount(element, options = {}) {
     byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
     byId("jump-list").innerHTML = locs
       .map((l) => `<option value="${esc(partLabel(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
-    // the place to open, unless the address names one
-    if (OPT.start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(OPT.start)}`);
+    // the place to open, unless the address names one. A world whose top place is only a shell
+    // (access: passages) with an entry opens there: no one is ever in the shell itself (§7.2).
+    const start = OPT.start || (isHub(W.root) && W.root.entry ? entryOf(W.root.id) : null);
+    if (start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(start)}`);
     route();
   }
 
