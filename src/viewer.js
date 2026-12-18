@@ -1986,7 +1986,7 @@ export function mount(element, options = {}) {
       const blocked = CORE.movesOn(n.id) === "impassable";
       return `<button class="child open-nb${blocked ? " nb-blocked" : ""}" data-go="${esc(n.id)}"><span class="nb-dirs">${n.directions.map((d) => exitMark(d, screenCell(d, q))).join("")}</span>${esc(partLabel(get(n.id)))}<span class="where">${esc(n.directions.map((d) => t(DIRS[d].label)).join(", "))}${blocked ? ` · ${t("impassable")}` : ""}</span></button>`;
     });
-    rest += around.length ? `<h3>${t("Open ground around")}</h3><div class="children">${around.join("")}</div>` : "";
+    rest += around.length ? `<h3>${t("Opens on to")}</h3><div class="children">${around.join("")}</div>` : "";
     const side = byId("side");
     side.innerHTML = `${hub ? `<div class="hub-banner">${t("Overview — you are never here as such: you enter through a passage.")}</div>` : ""}${isGroup(loc) ? `<div class="hub-banner">${t("A group of places: the party is always in one of its parts, and its parts without a name go by its name.")}</div>` : ""}${head}${rest}${offPlan.length ? `<h3>${t("Not on the plan")}</h3>${groups(offPlan)}` : ""}${backlinks}`;
     side.querySelectorAll("ol.seq").forEach(markNext);
