@@ -477,6 +477,8 @@
   /* moving to a place on another map: the plan before zooms and fades over the new one */
   .scene-svg.plan-leaving { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .moving .marks, .moving .plan-tip { opacity: 0; transition: none; }
+  /* moving to a place the two maps do not join: through black */
+  .through-black::after { content: ""; position: absolute; inset: 0; z-index: 30; background: #000; opacity: var(--black, 0); pointer-events: none; }
   .marks > * { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
   .mk {
     display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; padding: 0; cursor: pointer;
