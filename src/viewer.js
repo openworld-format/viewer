@@ -672,18 +672,23 @@ export function mount(element, options = {}) {
     const W2 = Math.max(odd ? h : w, minW), H2 = Math.max(odd ? w : h, minH);
     return [cx - W2 / 2, cy - H2 / 2, W2, H2];
   }
-  function spin(svg, from, to, onFrame) {
-    const frame = (a) => { applyAngle(svg, a); if (onFrame) onFrame(); };
-    if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return frame(to);
-    const t0 = performance.now();
+  // `frame(e)` draws the turn at e, from 0 to 1, eased in and out; a later turn or view stops it
+  let TURN = null;
+  function spin(frame) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return frame(1);
+    const T = (TURN = { e: 0 }), t0 = performance.now();
     const step = (t) => {
-      const k = Math.min(1, (t - t0) / 300);
-      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      frame(from + (to - from) * e);
+      if (TURN !== T) return;
+      const k = Math.max(0, Math.min(1, (t - t0) / 300));
+      T.e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      if (k === 1) TURN = null;
+      frame(T.e);
       if (k < 1) requestAnimationFrame(step);
     };
-    frame(from);
+    frame(0);
     requestAnimationFrame(step);
+    // where frames are not drawn (a page in the background), it still ends turned
+    setTimeout(() => { if (TURN === T) { TURN = null; frame(1); } }, 500);
   }
 
   // ---------- objects ----------
@@ -841,7 +846,7 @@ export function mount(element, options = {}) {
     const hidden = x.side.visibility === "hidden";
     const path = pathBelow(x.from, locId).map((o) => goLink(o.id)).join('<span class="sep">›</span>');
     const nature = NATURES[x.p.nature] || x.p.nature || "passage";
-    return `<li class="${hidden ? "is-hidden" : ""}">${path} <span class="via">—${esc(nature)}→</span> ${goLink(x.to)}
+    return `<li class="${hidden ? "is-hidden" : ""}">${path} <span class="via">—${esc(nature)}→</span> ${goLink(x.to, destLabel(x.to, locId))}
       ${hidden ? visibilityChips({}, x.side) : ""}</li>`;
   }
 
@@ -1116,12 +1121,12 @@ export function mount(element, options = {}) {
     return {
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
-      // the label goes on the room's own cell nearest its middle (a ring's middle is not in it); a
-      // site's icon at the middle of its footprint, where its cells meet, when that is in it (§7.4, OWF 0.13)
+      // the label goes at the room's middle, or on its own cell nearest to it when that is not in it
+      // (a ring, a crescent); a site's icon too, from OWF 0.13 (§7.4): before, always on a cell
       centre: fl.length ? (() => {
         const [mx, my] = mean(fl);
         const near = fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b), fl[0]);
-        if (!(room.site && room.footprint && !room.shape && versionAtLeast("0.13") && fl.length > 1)) return near;
+        if (room.site && room.footprint && !room.shape && !versionAtLeast("0.13")) return near;
         const inCell = ([px, py]) => (sh.hex ? Math.hypot(px - mx, py - my) <= C / Math.sqrt(3) + C * 1e-3 : Math.abs(px - mx) <= C / 2 + 1e-6 && Math.abs(py - my) <= C / 2 + 1e-6);
         return fl.some(inCell) ? [mx, my] : near;
       })() : [0, 0],
@@ -1703,6 +1708,23 @@ export function mount(element, options = {}) {
     placeMarks();
     declutter();
   }
+  // a quarter turn: the angle, the point in the middle of the view and the scale go together from
+  // what was on the screen to the new view. The plan turns about its box's middle, so that point
+  // is followed on the plan itself, then turned with it.
+  let SHOWN = null; // what is on the screen during a turn: { angle, pan, scale }
+  const turned = ([x, y], deg) => { const a = (deg * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
+  function turnView(svg, view, from, to) {
+    const p = turned(from.pan, -from.angle), q = turned(to.pan, -to.angle), { cx, cy } = SCENE.box;
+    spin((e) => {
+      const angle = from.angle + (to.angle - from.angle) * e, scale = Math.exp(Math.log(from.scale) + Math.log(to.scale / from.scale) * e);
+      const pan = turned([p[0] + (q[0] - p[0]) * e, p[1] + (q[1] - p[1]) * e], angle);
+      SHOWN = e < 1 ? { angle, pan, scale } : null;
+      view(cx + pan[0], cy + pan[1], scale);
+      applyAngle(svg, angle);
+      placeMarks();
+      declutter();
+    });
+  }
   function fitScene(from, glide, through) {
     // a move under way to this place goes on to where the view now is (the panel beside it may have
     // changed its size); anything else stops it
@@ -1713,6 +1735,7 @@ export function mount(element, options = {}) {
     svg.style.opacity = "";
     const r = byId("plan").getBoundingClientRect();
     if (!r.width || !r.height) return;
+    TURN = SHOWN = null;
     const { base, min, max } = sceneScales(r);
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom));
     if (SCENE.zoom0 !== undefined) SCENE.zoom0 = Math.max(min, Math.min(max, SCENE.zoom0));
@@ -1794,7 +1817,7 @@ export function mount(element, options = {}) {
       return;
     }
     if (through) through.svg.remove?.();
-    if (from !== undefined) spin(svg, from, SCENE.angle, () => { placeMarks(); declutter(); }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
+    if (from !== undefined) turnView(svg, view, from, { angle: SCENE.angle, pan: SCENE.pan, scale }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
   }
 
   // zoom in (f > 1) or out (f < 1); about the pointer when given, else about the middle of the view
@@ -2007,7 +2030,8 @@ export function mount(element, options = {}) {
         // a hub: clicking it walks in through its entrance, not into an in-between space
         const ways = entrancesFrom(c.id, locId);
         const label = `${esc(nameOf(c))}${c.where ? `<span class="where">${esc(c.where)}</span>` : ""}`;
-        const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? t(" (hidden)") : ""}`;
+        // from another place in here (a portal from another station), that place is named
+        const way = (x) => `${esc(NATURES[x.p.nature] || x.p.nature || "passage")}${x.to !== locId && childUnder(locId, x.to) ? ` ${t("from {0}", esc(nameOf(childUnder(locId, x.to))))}` : ""} → ${esc(nameOf(get(x.from)))}${x.side.visibility === "hidden" ? t(" (hidden)") : ""}`;
         if (ways.length === 1) return `<button class="child" data-go="${esc(ways[0].from)}">${label}<span class="where">${way(ways[0])}</span></button>`;
         return `<div class="child hub-child">${ways.length ? label : `<button class="link" data-go="${esc(c.id)}">${label}</button>`}
           ${ways.map((x) => `<button class="link entry" data-go="${esc(x.from)}">${way(x)}</button>`).join("")}
@@ -2051,7 +2075,7 @@ export function mount(element, options = {}) {
     savePlay();
     setRose(HERE);
     if (SCENE.loc === HERE && SCENE.box) {
-      const from = SCENE.angle;
+      const from = SCENE.angle, seen = SHOWN || { angle: from, pan: SCENE.pan, scale: SCENE.scale };
       SCENE.angle = SCENE.kind === "graph" ? -90 * viewQ(SCENE.level) : -90 * PLAY.rot;
       const t = ((SCENE.angle - from) * Math.PI) / 180, [px, py] = SCENE.pan;
       SCENE.pan = [Math.round((px * Math.cos(t) - py * Math.sin(t)) * 1e6) / 1e6, Math.round((px * Math.sin(t) + py * Math.cos(t)) * 1e6) / 1e6];
@@ -2066,7 +2090,7 @@ export function mount(element, options = {}) {
         const x = exitOfKey(el.dataset.item);
         if (x) el.querySelector(".item-toggle > .ticon").outerHTML = exitLead(x);
       });
-      fitScene(from);
+      fitScene(seen);
     } else placeExits(HERE, true);
   }
 
@@ -2172,6 +2196,7 @@ export function mount(element, options = {}) {
   const VEC = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
   // layout only: stairs and ladders read naturally as above / below
   const LAYOUT_VEC = { up: [0, -1], down: [0, 1] };
+  const GRAPH_X = 190, GRAPH_Y = 100; // one step of the layout, in the drawing's units
   const hasPlaces = (id) => kids(id).some((c) => c.type === "location");
   const defaultLevel = (id) => get(id).parent || id;
 
@@ -2208,6 +2233,22 @@ export function mount(element, options = {}) {
     return { nodes, edges, stubs };
   }
 
+  // Places joined in loops by passages that say nothing of where they lie (portals, or no direction
+  // given): no side is the right one, so they stand in a ring, in the world's order, and every line
+  // between them shows. [[id, x, y]] in the layout's units, or null when they are not such places.
+  function ringOf(startId, nodes, edges) {
+    const group = new Set([startId]);
+    for (const id of group) for (const e of edges) if (e.a === id) group.add(e.b); else if (e.b === id) group.add(e.a);
+    const n = group.size, inside = edges.filter((e) => group.has(e.a));
+    const links = new Set(inside.map((e) => [e.a, e.b].sort((a, b) => (a < b ? -1 : 1)).join(" ")));
+    if (n < 3 || n > 12 || links.size < n || !inside.every((e) => e.p.nature === "portal" || (!e.da && !e.db))) return null;
+    const R = 100 / Math.sin(Math.PI / n); // neighbours 200 apart, more across, where names are long
+    return nodes.filter((o) => group.has(o.id)).map((o, i) => {
+      const a = (2 * Math.PI * i) / n - Math.PI / 2;
+      return [o.id, (1.3 * R * Math.cos(a)) / GRAPH_X, (R * Math.sin(a)) / GRAPH_Y];
+    });
+  }
+
   // grid positions from the compass directions of the passages. A taken cell is resolved
   // close by: one more step the same way, then either side, before going further out.
   function mapLayout({ nodes, edges, stubs }, focusId) {
@@ -2230,6 +2271,15 @@ export function mount(element, options = {}) {
     const order = [...nodes].sort((a, b) => (b.id === focusId) - (a.id === focusId));
     for (const start of order) {
       if (pos.has(start.id)) continue;
+      const ring = ringOf(start.id, nodes, edges);
+      if (ring) {
+        const left = pos.size ? Math.max(...[...pos.values()].map((p) => p[0])) + 2 - Math.min(...ring.map(([, x]) => x)) : 0;
+        for (const [id, x, y] of ring) {
+          pos.set(id, [x + left, y]);
+          for (const cx of [Math.floor(x + left), Math.ceil(x + left)]) for (const cy of [Math.floor(y), Math.ceil(y)]) taken.add(key(cx, cy));
+        }
+        continue;
+      }
       if (pos.size) { const xs = [...pos.values()].map((p) => p[0]); put(start.id, ...free(Math.max(...xs) + 2, 0)); }
       else put(start.id, 0, 0);
       const queue = [start.id];
@@ -2300,7 +2350,7 @@ export function mount(element, options = {}) {
   function graphSvg(level, focus) {
     const graph = mapGraph(level.id);
     const { pos, stubAt } = mapLayout(graph, focus);
-    const UX = 190, UY = 100, NW = 150, NH = 46;
+    const UX = GRAPH_X, UY = GRAPH_Y, NW = 150, NH = 46;
     const at = (id) => { const [x, y] = pos.get(id); return [x * UX, y * UY]; };
     const showSeen = PLAY.game || VISITED.size > 0;
     const boxesExcept = (...ids) => graph.nodes.filter((n) => !ids.includes(n.id)).map((n) => { const [x, y] = at(n.id); return [x - NW / 2 - 6, y - NH / 2 - 6, x + NW / 2 + 6, y + NH / 2 + 6]; });

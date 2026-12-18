@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 — 2026-12-18
+
+- **Names in the middle.** The name of a room around the current one is at the room's true middle. It was on the cell nearest to it, half a cell off in a room an even number of cells wide. When the middle is not in the room (a ring, a crescent), the name still goes on its nearest cell.
+- **Turning the map is one movement.** The view moves and zooms to its new place while it turns; it used to jump there first. Turning again before it ends goes on from what is on the screen.
+- **An overview of places joined by portals is a ring.** Places linked in loops by portals, or by passages without a direction, stand in a circle with every link showing. They were laid out by the walls their portals are in, which could look like a chain.
+- **Links name the place at the other end.** In an overview, a place's ways in say where they come from ("portal from Beacon Station → Beacon Vault"), and "Ways in and out" names the place as well as the room.
+
 ## 0.13.5 — 2026-12-18
 
 - **Through black, one place at a time.** The place left fades out, then the new one fades in. The new plan was drawn under the old one from the start, so both were seen together, and the texts around it changed at once; they now go and come with their plan.

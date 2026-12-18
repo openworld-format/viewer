@@ -94,7 +94,7 @@ const fr = {
   "Click a marker to open its card.": "Clique sur un repère pour ouvrir sa fiche.",
   "Click a line to open its card.": "Clique sur une ligne pour ouvrir sa fiche.",
   "Nothing is placed on this plan.": "Rien n’est placé sur ce plan.", "Nothing here.": "Rien ici.",
-  "leaves {0}": "quitte {0}", "enters {0}": "entre dans {0}", "Has places inside": "Contient d’autres lieux",
+  "from {0}": "depuis {0}", "leaves {0}": "quitte {0}", "enters {0}": "entre dans {0}", "Has places inside": "Contient d’autres lieux",
   // scenario
   "where:": "où :",
   "Every place, and the places inside it": "Tous les lieux, et les lieux qu’ils contiennent",
