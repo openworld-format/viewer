@@ -89,7 +89,7 @@ const fr = {
   "Clues pointing here": "Indices qui mènent ici", overview: "vue d’ensemble",
   "Overview — you are never here as such: you enter through a passage.": "Vue d’ensemble — on n’est jamais ici en tant que tel : on entre par un passage.",
   "Not on the plan": "Hors du plan", Places: "Lieux", Inside: "À l’intérieur",
-  "Ways in and out": "Entrées et sorties", "Ways out": "Sorties", "Open ground around": "Terrain ouvert autour", "open ground": "terrain ouvert", "difficult ground": "terrain difficile", "wading": "à gué", "swimming": "à la nage", "impassable": "infranchissable", Grassland: "Prairie", Farmland: "Cultures", Heath: "Lande", Scrub: "Broussailles", Forest: "Forêt", Hills: "Collines", Mountains: "Montagnes", Marsh: "Marais", Desert: "Désert", Snow: "Neige", Water: "Eau", Paved: "Pavé", "Difficult ground": "Terrain difficile", "Shallow water": "Eau peu profonde", "Deep water": "Eau profonde", Impassable: "Infranchissable",
+  "Ways in and out": "Entrées et sorties", "Ways out": "Sorties", "Opens on to": "S'ouvre sur", "open ground": "terrain ouvert", "difficult ground": "terrain difficile", "wading": "à gué", "swimming": "à la nage", "impassable": "infranchissable", Grassland: "Prairie", Farmland: "Cultures", Heath: "Lande", Scrub: "Broussailles", Forest: "Forêt", Hills: "Collines", Mountains: "Montagnes", Marsh: "Marais", Desert: "Désert", Snow: "Neige", Water: "Eau", Paved: "Pavé", "Difficult ground": "Terrain difficile", "Shallow water": "Eau peu profonde", "Deep water": "Eau profonde", Impassable: "Infranchissable",
   "On the plan": "Sur le plan", Here: "Ici",
   "Click a marker to open its card.": "Clique sur un repère pour ouvrir sa fiche.",
   "Click a line to open its card.": "Clique sur une ligne pour ouvrir sa fiche.",

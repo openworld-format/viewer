@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2 — 2026-12-18
+
+- The list of neighbours the party can walk into is headed "Opens on to" instead of "Open ground around": it is read in caverns as well as in fields and streets.
+
 ## 0.13.1 — 2026-12-17
 
 - **Moves between maps are one camera.** Going into a building, a room on another plan or a village, and back out, lines the two plans up (through the places both draw, else through the place's outline on the other map) and glides the view from where it was to the new place. The old plan follows the camera and fades over the new one, so the street and houses both show stay where they are. Before, the old map zoomed in and faded while the new one grew from the middle on its own, which looked like being carried somewhere else. Plans with nothing in common cross-fade quickly, without zooming.
