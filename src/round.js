@@ -7,7 +7,7 @@ const HEX = DMShape.HEX;
 const MARGIN = 6; // a cylinder's cells drawn twice, past each end, so that a small move needs no redrawing
 const mod = (n, m) => ((n % m) + m) % m;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const add = (...vs) => vs.reduce((s, v) => s.map((c, i) => c + v[i]));
+const add = (...vs) => vs.reduce((s, v) => s.map((c, i) => c + v[i]), [0, 0, 0]);
 
 // the corners of a sphere's cells, in space: between a cell and the two beside each corner
 const CORNERS = new WeakMap();

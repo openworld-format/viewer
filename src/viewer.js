@@ -1178,7 +1178,7 @@ export function mount(element, options = {}) {
         if (!round) return near;
         // a sea round the world or a continent: where there is most of it, not at its edge
         const about = ([px, py]) => fl.filter(([qx, qy]) => Math.hypot(px - qx, py - qy) < 3.2 * C).length;
-        return fl.map((q) => [q, about(q) - Math.hypot(q[0] - mx, q[1] - my) / (4 * C)]).reduce((b, q) => (q[1] > b[1] ? q : b))[0];
+        return fl.map((q) => [q, about(q) - Math.hypot(q[0] - mx, q[1] - my) / (4 * C)]).reduce((b, q) => (q[1] > b[1] ? q : b), [near, -Infinity])[0];
       })() : [0, 0],
       drawn: x0 < x1,
       hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
