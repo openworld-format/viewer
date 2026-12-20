@@ -428,6 +428,12 @@
   .scene-svg .c-floor { fill: var(--panel); stroke: var(--line); stroke-width: calc(var(--px) * .5px); }
   /* the room you are in: its own colour, as on the map (never the faded look of a room not yet seen) */
   .scene-svg .here-room .c-floor { fill: var(--accent-soft); }
+  /* a map that is a sphere, drawn as a globe (OWF 0.14) */
+  .scene-svg .globe-back { fill: var(--panel); }
+  .scene-svg.round .nb, .scene-svg.round .nb.unvisited { opacity: .72; }
+  .scene-svg.round.inside-svg .nb, .scene-svg.round .nb.visited, .scene-svg.round .nb:hover, .scene-svg.round .nb.site { opacity: 1; }
+  .scene-svg.round.inside-svg .nb:hover .c-floor { fill: var(--accent-soft); }
+  .scene-svg .globe-shade { fill: url(#owv-globe); pointer-events: none; }
   .scene-svg .c-solid { fill: color-mix(in srgb, var(--ink) 45%, var(--bg)); }
   .scene-svg .c-wall, .map-svg .c-wall { fill: none; stroke: var(--ink); stroke-width: 3px; stroke-linecap: square; vector-effect: non-scaling-stroke; }
   .scene-svg .c-door, .map-svg .c-door { fill: none; stroke: var(--c-passage); stroke-width: 3px; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
