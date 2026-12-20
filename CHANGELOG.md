@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 — 2026-12-20
+
+Follows OpenWorld Format 0.14.
+
+- **Worlds that are round** (SPEC §8.10). A hex map whose `surface` is a cylinder has no left or right edge: drag it, and it goes round for as long as you like. One that is a sphere is a globe: drag it to turn it, zoom in and it is a map of hexes around the place you are in, with the north up. Its 12 pentagons hold places like any other cell.
+- Going to another place on such a map takes the short way round, across the join if that is shorter. Neighbours, walls, doors and their directions are right there too.
+- On these maps a site that holds no other places (a city, a camp) opens on the map it stands on.
+
 ## 0.14.0 — 2026-12-18
 
 - **Names in the middle.** The name of a room around the current one is at the room's true middle. It was on the cell nearest to it, half a cell off in a room an even number of cells wide. When the middle is not in the room (a ring, a crescent), the name still goes on its nearest cell.

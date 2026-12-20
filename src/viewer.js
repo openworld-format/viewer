@@ -11,6 +11,7 @@ import "openworld-core/shape";
 import { readWorld } from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
+import { project, middle, rolled, between, slack } from "./round.js";
 
 const DMShape = globalThis.DMShape;
 
@@ -321,6 +322,7 @@ export function mount(element, options = {}) {
   // a site covers its footprint (OWF 0.12), else one cell
   const shapeOf = (o) => {
     if (!o?.shape && !isSiteMark(o)) return null;
+    if (CORE?.surfaceOf(o.origin ? mapIdOf(o) : o.id)) return CORE.shapeOf(o.id);
     if (!SHAPES.has(o.id)) SHAPES.set(o.id, DMShape.parse(o.shape ?? o.footprint ?? DMShape.siteText(gridHex(mapIdOf(o)), o.origin.y)));
     return SHAPES.get(o.id);
   };
@@ -366,7 +368,7 @@ export function mount(element, options = {}) {
           const side = p[`side_${end}`] || {};
           const loc = byId.get(p[end]);
           if (side.direction || !loc?.shape) continue;
-          const d = DMShape.derive(DMShape.parse(loc.shape), loc.legend, p.id, inheritFrom(loc.id, "orientation")?.up, acrossOf(byId, p, end));
+          const d = CORE?.surfaceOf(loc.origin ? mapIdOf(loc) : loc.id) ? CORE.derive(p, end) : DMShape.derive(DMShape.parse(loc.shape), loc.legend, p.id, inheritFrom(loc.id, "orientation")?.up, acrossOf(byId, p, end));
           if (d.direction) p[`side_${end}`] = { ...side, direction: d.direction };
         }
         byId.set(p.id, p);
@@ -664,7 +666,7 @@ export function mount(element, options = {}) {
   // the current room's own name, on its plan: along its top edge, inside, so it stays clear of the
   // markers in the middle
   function hereLabel(loc, g, C) {
-    const x = (g.box.x0 + g.box.x1) / 2, y = g.box.y0 + C * 0.5;
+    const [x, y] = CORE?.surfaceOf(drawnOn(loc)) ? g.centre : [(g.box.x0 + g.box.x1) / 2, g.box.y0 + C * 0.5];
     return `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label here-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${esc(short(nameOf(loc), 28))}</text></g>`;
   }
   function fitBox({ cx, cy, w, h }, a, minW = 0, minH = 0) {
@@ -1017,9 +1019,48 @@ export function mount(element, options = {}) {
     return runs;
   }
 
+  // ---------- maps that join up with themselves (SPEC §8.10, OWF 0.14) ----------
+  let PROJ = null; // how the map being drawn is projected, when it is a cylinder or a sphere: { map, sf, centre, at }
+  // the map a place is drawn on: that of its parent, or its own for a place with a plan and no origin
+  const drawnOn = (o) => (o.origin ? mapIdOf(o) : o.id);
+  const middleOf = (sf, places) => {
+    const out = [];
+    for (const sh of places.map(shapeOf)) sh.rows.forEach((r, y) => [...r].forEach((g, x) => { const c = sh.inside(x, y) && sh.mapCell(x, y); if (c) out.push(c); }));
+    return out.length ? middle(sf, out) : null;
+  };
+  // what a view of such a map keeps: its centre, the one it opens on, and how to draw it again
+  // around another; null on a flat map
+  function roundView(map, kind, loc, on) {
+    const sf = CORE?.surfaceOf(map);
+    if (!sf) { PROJ = null; return null; }
+    const was = SCENE.round, same = was && was.map === map && SCENE.loc === loc && SCENE.kind === kind;
+    const home = middleOf(sf, on) || (sf.form === "sphere" ? { lon: 0, lat: 0 } : { x: sf.width / 2 });
+    const centre = same ? was.centre : home;
+    PROJ = { map, ...project(sf, SCENE_C, centre) };
+    return { map, sf, home: same ? was.home : home, centre, drawn: centre, globe: sf.form === "sphere", draw: null };
+  }
+  function drawAround(rd, centre) {
+    if (Object.keys(centre).every((k) => Math.abs(centre[k] - rd.drawn[k]) < 1e-6)) return;
+    const svg = ROOT.querySelector("#plan .scene-svg"), layer = ROOT.querySelector("#plan .marks");
+    if (!svg || !layer) return;
+    PROJ = { map: rd.map, ...project(rd.sf, SCENE_C, centre) };
+    rd.drawn = centre;
+    const d = rd.draw();
+    svg.querySelector("[data-spin]").innerHTML = d.body;
+    layer.innerHTML = d.marks;
+    applyAngle(svg, SCENE.angle);
+  }
+  const GLOBE_LIGHT = `<defs><radialGradient id="owv-globe"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".32"/></radialGradient></defs>`;
+  // the names of places, over all of them: on a round map they touch on every side
+  const namesOver = (list, seenClass, label) => list.filter(({ r, g }) => !g.hidden && !r.site && !isPart(r))
+    .map(({ r, g }) => `<g class="nb${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${label(r, g)}</g>`).join("");
+  const globeBox = (sf) => { const r = sf.radius * SCENE_C; return { x0: -r, y0: -r, x1: r, y1: r }; };
+  const globeDisc = (rd, cls) => (rd?.globe ? `<circle class="${cls}" r="${rd.sf.radius * SCENE_C}"/>` : "");
+
   // SVG pieces for one room, in units of `C` per cell, placed by its origin; squares or hexes
   function roomGeometry(room, C) {
     const sh = shapeOf(room);
+    const round = PROJ && sh.surface && PROJ.map === drawnOn(room) ? PROJ : null;
     const o = room.origin || { x: 0, y: 0 };
     const P = ([x, y]) => [(x + o.x) * C, (y + o.y * sh.rowH) * C];
     const legend = room.legend || {};
@@ -1069,28 +1110,32 @@ export function mount(element, options = {}) {
     const push = (m, g, v) => { if (!m.has(g)) m.set(g, []); m.get(g).push(v); };
     const mean = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    sh.rows.forEach((r, y) => [...r].forEach((g, x) => {
-      if (g === " ") return;
-      const pts = sh.corners(x, y).map(P);
+    // on a round map, all the cells of one kind are one path: it is drawn again at each move
+    const grounds = new Map();
+    const paint = (kind, d, asGround) => { if (!round) return floor.push(...kindPaths(kind, d, asGround)); const k = `${asGround ? 0 : 1}|${kind}`; grounds.set(k, (grounds.get(k) || "") + d); };
+    let floorD = "";
+    const flat = (x, y) => [{ pts: sh.corners(x, y).map(P), c: P(sh.centre(x, y)), near: true, twin: false }];
+    const onRound = (x, y) => { const c = sh.mapCell(x, y); return c ? round.at(...c) : []; };
+    sh.rows.forEach((r, y) => [...r].forEach((g, x) => { if (g !== " ") for (const { pts, c, near, twin } of round ? onRound(x, y) : flat(x, y)) {
       const d = `M${pts.map((q) => q.join(" ")).join("L")}Z`;
-      if (g === "#") return solid.push(d);
-      for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
-      floor.push(`<path class="c-floor" d="${d}"/>`);
+      if (g === "#") { solid.push(d); continue; }
+      if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
+      if (round) floorD += d; else floor.push(`<path class="c-floor" d="${d}"/>`);
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
       // a cell of another kind than its location's ground is drawn as that kind alone
-      if (ground && (!look || look === "road" || look === "difficult")) floor.push(...kindPaths(ground, d, true));
-      if (look) floor.push(...kindPaths(look, d, false));
-      const c = P(sh.centre(x, y));
-      fl.push(c);
-      if (g !== "." && !terrain[g] && g in legend) push(cellsOf, g, c);
+      if (ground && (!look || look === "road" || look === "difficult")) paint(ground, d, true);
+      if (look) paint(look, d, false);
+      if (near && !twin) fl.push(c);
+      if (near && !twin && g !== "." && !terrain[g] && g in legend) push(cellsOf, g, c);
       for (const dir of sh.dirs) {
         // a passage can be on an inner side, when its written direction puts it there (OWF 0.12)
         if (sh.inside(...sh.step(x, y, dir)) && doorOf.get(g) !== dir) continue;
-        const e = sh.edge(x, y, dir);
-        const [ax, ay] = P([e[0], e[1]]), [bx, by] = P([e[2], e[3]]);
+        if (round && !sh.mapStep(x, y, dir)) continue; // the side a pentagon does not have
+        const side = sh.dirs.indexOf(dir), e = round ? [...pts[side], ...pts[(side + 1) % pts.length]] : null, f = round ? null : sh.edge(x, y, dir);
+        const [ax, ay] = e ? [e[0], e[1]] : P([f[0], f[1]]), [bx, by] = e ? [e[2], e[3]] : P([f[2], f[3]]);
         const nb = nbAt.get(`${x},${y},${dir}`), open = !!nb;
         if (doorOf.get(g) !== dir) { (!open ? walls : myGroup && groupOf(get(nb))?.id === myGroup ? inner : bounds).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
-        push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
+        if (near && !twin) push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
         const look = lookOf.get(g);
         // an opening on a boundary is the boundary itself (§8.9)
         if (look === "opening") { if (open) bounds.push(`M${ax} ${ay}L${bx} ${by}`); continue; }
@@ -1099,7 +1144,8 @@ export function mount(element, options = {}) {
         // a door fills its whole edge; the edges of one door are joined into openings below
         push(doorEdges, g, { a: [ax, ay], b: [bx, by], c });
       }
-    }));
+    } }));
+    if (floorD) floor.push(`<path class="c-floor" d="${floorD}"/>`, ...[...grounds].sort(([a], [b]) => a.localeCompare(b)).flatMap(([k, d]) => kindPaths(k.slice(2), d, k[0] === "0")));
     // doors: one opening per run of joined edges. Closed, a line across it; opened, one leaf
     // for a one-cell door, or two leaves hinged at the two ends of a wider one (§8.9)
     for (const [g, edges] of doorEdges) {
@@ -1128,9 +1174,15 @@ export function mount(element, options = {}) {
         const near = fl.reduce((b, p) => ((p[0] - mx) ** 2 + (p[1] - my) ** 2 < (b[0] - mx) ** 2 + (b[1] - my) ** 2 ? p : b), fl[0]);
         if (room.site && room.footprint && !room.shape && !versionAtLeast("0.13")) return near;
         const inCell = ([px, py]) => (sh.hex ? Math.hypot(px - mx, py - my) <= C / Math.sqrt(3) + C * 1e-3 : Math.abs(px - mx) <= C / 2 + 1e-6 && Math.abs(py - my) <= C / 2 + 1e-6);
-        return fl.some(inCell) ? [mx, my] : near;
+        if (fl.some(inCell)) return [mx, my];
+        if (!round) return near;
+        // a sea round the world or a continent: where there is most of it, not at its edge
+        const about = ([px, py]) => fl.filter(([qx, qy]) => Math.hypot(px - qx, py - qy) < 3.2 * C).length;
+        return fl.map((q) => [q, about(q) - Math.hypot(q[0] - mx, q[1] - my) / (4 * C)]).reduce((b, q) => (q[1] > b[1] ? q : b), [near, -Infinity])[0];
       })() : [0, 0],
-      box: fl.length ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
+      drawn: x0 < x1,
+      hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
+      box: x0 < x1 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
       cellsOf, edgesOf, legend, mean, cells: fl,
     };
   }
@@ -1148,12 +1200,12 @@ export function mount(element, options = {}) {
   function surroundings(room) {
     const P = get(room.parent);
     // a site on one cell has its own grid, not its parent's: nothing lines up around it
-    if (!room.origin || !P?.origin || !P.parent || isSiteMark(P)) return [];
+    if (!room.origin || !P?.origin || !P.parent || isSiteMark(P) || CORE?.surfaceOf(mapIdOf(P))) return [];
     return placedKids(mapIdOf(P)).filter((o) => o.id !== P.id && sameLevel(o, P))
       .map((o) => ({ ...o, origin: { x: o.origin.x - P.origin.x, y: o.origin.y - P.origin.y } }));
   }
   // a site's icon over its cells (SPEC §7.4)
-  const siteMark = (r, [x, y]) => r.site ? `<button class="site-mk" data-ax="${x}" data-ay="${y}" data-go="${esc(r.id)}" data-tip="${esc(`<b>${esc(nameOf(r))}</b>`)}" aria-label="${esc(nameOf(r))}">${icon(ICONS[`site-${r.site}`] ? `site-${r.site}` : "site-village")}</button>` : "";
+  const siteMark = (r, { centre: [x, y], hidden }) => r.site && !hidden ? `<button class="site-mk" data-ax="${x}" data-ay="${y}" data-go="${esc(r.id)}" data-tip="${esc(`<b>${esc(nameOf(r))}</b>`)}" aria-label="${esc(nameOf(r))}">${icon(ICONS[`site-${r.site}`] ? `site-${r.site}` : "site-village")}</button>` : "";
 
   // a group's name once over each stretch of its unnamed parts (SPEC §7.7, OWF 0.12): [{ G, at }]
   function groupLabels(list) {
@@ -1250,7 +1302,7 @@ export function mount(element, options = {}) {
   // box: the view a place opens with; full: everything drawn (the farthest zoom); fill: it opens
   // filling the plan area, not showing all of the box; focus: the point it opens on (else the middle);
   // zoom: 1 at the opening view; pan: the view's shift, in plan units; home: not moved by hand yet
-  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0 };
+  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0, round: null };
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
@@ -1261,11 +1313,17 @@ export function mount(element, options = {}) {
     const same = SCENE.loc === s.loc && SCENE.kind === s.kind;
     // moving to another place drawn on the same map: the view glides there from where it was
     const was = SCENE.loc && get(SCENE.loc), now = get(s.loc);
-    const glide = !same && SCENE.kind === "plan" && s.kind === "plan" && SCENE.box && SCENE.scale && SCENE.angle === s.angle
+    let glide = !same && SCENE.kind === "plan" && s.kind === "plan" && SCENE.box && SCENE.scale && SCENE.angle === s.angle
       && was?.origin && now?.origin && mapIdOf(was) === mapIdOf(now) && (was.level ?? null) === (now.level ?? null)
       ? { cx: SCENE.box.cx + SCENE.pan[0], cy: SCENE.box.cy + SCENE.pan[1], scale: SCENE.scale } : null;
+    // round the same cylinder or globe, whatever was shown of it: it turns, the short way
+    const was0 = SCENE.round;
+    if (!same && was0 && s.round?.map === was0.map && SCENE.box && SCENE.scale && SCENE.angle === s.angle) {
+      const [px, py] = turned(SCENE.pan, -SCENE.angle);
+      glide = { round: was0.centre, at: [SCENE.box.cx + px, SCENE.box.cy + py], scale: SCENE.scale };
+    }
     const before = { kind: SCENE.kind, scale: SCENE.scale, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
-    Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null }, s);
+    Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null, round: null }, s);
     if (!same) {
       SCENE.zoom = 1;
       SCENE.home = true;
@@ -1317,30 +1375,51 @@ export function mount(element, options = {}) {
   // cells and exit icons on its doors; hovering a marker shows its card on the right
   function renderScene(loc) {
     const C = SCENE_C;
-    const here = roomGeometry(loc, C);
-    const around = neighbours(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
-    const others = otherLevels(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
-    const outside = surroundings(loc).map((r) => ({ r, g: roomGeometry(r, C) }));
+    const round = roundView(drawnOn(loc), "plan", loc.id, [loc]);
+    const geometry = () => {
+      const of = (list) => list.map((r) => ({ r, g: roomGeometry(r, C) }));
+      return { here: roomGeometry(loc, C), around: of(neighbours(loc)), others: of(otherLevels(loc)), outside: of(surroundings(loc)) };
+    };
+    let geo = geometry();
     const angle = -90 * (PLAY.rot || 0);
-    const box = boxOf(here.box);
+    // a globe is turned to have the place in its middle; kept by hand elsewhere, it may be out of sight
+    const size = round?.globe ? globeSize([loc], round) : null;
+    const box = size ?? boxOf(geo.here.box);
+    const full = round?.globe ? boxOf(globeBox(round.sf)) : boxOf(unionOf([geo.here.box, ...[geo.around, geo.others, geo.outside].flat().map((a) => a.g.box)]));
     const showSeen = PLAY.game || VISITED.size > 0;
     const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
     // hubs and groups are never visited as such: neither ticked nor faded
     const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
-    const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
-    byId("plan").innerHTML = `<svg class="scene-svg" preserveAspectRatio="xMidYMid meet">
-      <g data-spin data-cx="${box.cx}" data-cy="${box.cy}">
-        ${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
+    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
+    const draw = () => {
+      const { here, around, others, outside } = geo;
+      return {
+        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
-        <g class="here-room">${here.body}</g>
-        ${isPart(loc) ? "" : hereLabel(loc, here, C)}
-        ${groupLabelSvg([...around, { r: loc, g: here }])}
-      </g></svg>
-      <div class="marks">${outside.map(({ r, g }) => siteMark(r, g.centre)).join("")}${around.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${sceneMarks(loc, here)}${pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside])}</div>
+        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${round ? namesOver([...outside, ...around], seenClass, label) : ""}
+        ${isPart(loc) || here.hidden ? "" : hereLabel(loc, here, C)}
+        ${groupLabelSvg([...around, { r: loc, g: here }].filter((x) => !x.g.hidden))}`,
+        marks: `${outside.map(({ r, g }) => siteMark(r, g)).join("")}${around.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${here.hidden ? "" : sceneMarks(loc, here) + pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside].filter((x) => !x.g.hidden))}`,
+      };
+    };
+    if (round) round.draw = () => { geo = geometry(); return draw(); };
+    const first = draw();
+    byId("plan").innerHTML = `<svg class="scene-svg${round ? " round" : ""}" preserveAspectRatio="xMidYMid meet">
+      ${GLOBE_LIGHT}<g data-spin data-cx="${box.cx}" data-cy="${box.cy}">${first.body}</g></svg>
+      <div class="marks">${first.marks}</div>
       <div class="plan-tip" hidden></div>`;
-    setScene({ kind: "plan", loc: loc.id, box, full: boxOf(unionOf([here.box, ...around.map((a) => a.g.box), ...others.map((a) => a.g.box), ...outside.map((a) => a.g.box)])), angle, maxPx: MAX_CELL_PX / SCENE_C });
+    setScene({ kind: "plan", loc: loc.id, box, full, angle, maxPx: MAX_CELL_PX / SCENE_C, round });
     renderLevels();
+  }
+  // the size of some places as a globe turned to them shows them, round the middle of the globe
+  function globeSize(places, round) {
+    const kept = PROJ;
+    PROJ = { map: round.map, ...project(round.sf, SCENE_C, round.home) };
+    const { x0, y0, x1, y1 } = unionOf(places.map((p) => roomGeometry(p, SCENE_C)).filter((g) => g.drawn).map((g) => g.box));
+    PROJ = kept;
+    const w = 2 * Math.max(Math.abs(x0), Math.abs(x1)), h = 2 * Math.max(Math.abs(y0), Math.abs(y1));
+    return { cx: 0, cy: 0, w, h };
   }
 
   // the places inside a place without a plan, when every one of them has a plan and a position:
@@ -1363,28 +1442,43 @@ export function mount(element, options = {}) {
     // stacked levels: the one shown, the others faded behind it
     const key = levelsOf(loc.id) ? LEVEL_VIEW.inside.get(loc.id) ?? startLevel(loc.id) : null;
     const shown = key === null ? rooms : rooms.filter((r) => r.level === key);
-    const parts = shown.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
-    const others = key === null || LEVEL_VIEW.only ? [] : rooms.filter((r) => r.level !== key).map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
-    // its own plan, under every level, at (0, 0) of its grid
-    const base = loc.shape ? roomGeometry({ ...loc, origin: { x: 0, y: 0 } }, SCENE_C) : null;
-    const full = boxOf(unionOf([...parts, ...others, ...(base ? [{ g: base }] : [])].map((p) => p.g.box)));
+    const behind = key === null || LEVEL_VIEW.only ? [] : rooms.filter((r) => r.level !== key);
+    // it opens on the place the party comes from; a round map, else on the place one enters it by
+    const from = CAME_FROM && shown.find((r) => isWithin(CAME_FROM, r.id));
+    // and a group on all of it, on the map it is a part of
+    const map = isGroup(loc) ? drawnOn(shown[0]) : loc.id, part = map !== loc.id;
+    const opens = from || shown.find((r) => loc.entry && isWithin(loc.entry, r.id)) || shown[0];
+    const round = roundView(map, "inside", loc.id, part ? shown : [opens].filter(Boolean));
+    const geometry = () => {
+      const of = (list) => list.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
+      // its own plan, under every level, at (0, 0) of its grid
+      return { parts: of(shown), others: of(behind), base: loc.shape ? roomGeometry(round ? loc : { ...loc, origin: { x: 0, y: 0 } }, SCENE_C) : null };
+    };
+    let geo = geometry();
+    const full = round?.globe && part ? globeSize(shown, round) : boxOf(round?.globe ? globeBox(round.sf) : unionOf([...geo.parts, ...geo.others, ...(geo.base ? [{ g: geo.base }] : [])].map((p) => p.g.box)));
     const showSeen = PLAY.game || VISITED.size > 0;
     const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
     // hubs and groups are never visited as such: neither ticked nor faded
     const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
-    const label = (r, [x, y]) => `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`;
-    byId("plan").innerHTML = `<svg class="scene-svg inside-svg" preserveAspectRatio="xMidYMid meet">
-      <g data-spin data-cx="${full.cx}" data-cy="${full.cy}">
-        ${base ? `<g class="inside-base">${base.body}</g>` : ""}
+    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
+    const draw = () => {
+      const { parts, others, base } = geo;
+      return {
+        body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${r.site || isPart(r) ? "" : label(r, g.centre)}</g>`).join("")}
-        ${groupLabelSvg(parts)}
-      </g></svg>
-      <div class="marks">${parts.map(({ r, g }) => siteMark(r, g.centre) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts)}</div>
+        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        ${globeDisc(round, "globe-shade")}${round ? namesOver(parts, seenClass, label) : ""}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
+        marks: `${parts.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts.filter((x) => !x.g.hidden))}`,
+      };
+    };
+    if (round) round.draw = () => { geo = geometry(); return draw(); };
+    const first = draw(), focus = from && !round?.globe ? geo.parts.find(({ r }) => r === from).g.centre : null;
+    byId("plan").innerHTML = `<svg class="scene-svg inside-svg${round ? " round" : ""}" preserveAspectRatio="xMidYMid meet">
+      ${GLOBE_LIGHT}<g data-spin data-cx="${full.cx}" data-cy="${full.cy}">${first.body}</g></svg>
+      <div class="marks">${first.marks}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens filling the plan area, on the place the party comes from; zooming out shows all of it
-    const from = CAME_FROM && parts.find(({ r }) => isWithin(CAME_FROM, r.id));
-    setScene({ kind: "inside", loc: loc.id, box: full, full, fill: true, focus: from ? from.g.centre : null, angle: -90 * (PLAY.rot || 0), maxPx: MAX_MAP_CELL_PX / SCENE_C });
+    setScene({ kind: "inside", loc: loc.id, box: full, full: round?.globe ? boxOf(globeBox(round.sf)) : full, fill: !round?.globe && !(round && part), focus, angle: -90 * (PLAY.rot || 0), maxPx: MAX_MAP_CELL_PX / SCENE_C, round });
     renderLevels();
   }
 
@@ -1546,14 +1640,18 @@ export function mount(element, options = {}) {
   // ZOOM_CELL_PX on a plan (the graph opens at its closest)
   function sceneScales(r) {
     const [, , rw, rh] = fitBox(SCENE.box, SCENE.angle);
-    const base = SCENE.fill
+    // a cylinder is never seen from so far that it would have to show twice
+    const once = SCENE.round && !SCENE.round.globe ? across(r) / (SCENE.round.sf.width * SCENE_C) : 0;
+    const base = Math.max(once, SCENE.fill
       ? Math.min(Math.max((r.width * 0.94) / rw, (r.height * 0.94) / rh), SCENE.maxPx)
-      : Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, SCENE.maxPx);
+      : Math.min((r.width * 0.86) / rw, (r.height * 0.86) / rh, SCENE.maxPx));
     const [, , fw, fh] = fitBox(SCENE.full || SCENE.box, SCENE.angle);
-    const all = Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh);
+    const all = Math.max(once, Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh));
     const max = SCENE.kind === "graph" ? 1 : Math.max(1, ZOOM_CELL_PX / SCENE_C / base);
     return { base, min: Math.min(1, all / base), max };
   }
+  // the pixels of the screen a cylinder goes round in: its width, or its height when the plan is turned
+  const across = (r) => (Math.round(SCENE.angle / 90) % 2 ? r.height : r.width);
   // a pan kept where the view has no empty space it could avoid: none at all when everything fits
   function clampPan([x, y], r, scale) {
     const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
@@ -1563,6 +1661,12 @@ export function mount(element, options = {}) {
   // the view kept on what is drawn: all of it in the middle when it fits on the screen, else no
   // empty space past its edges (zooming out of a room ends on the whole plan, centred)
   function keepOnFull([x, y], r, scale) {
+    if (SCENE.round && !SCENE.round.globe) {
+      // round a cylinder there is no edge; from its top to its bottom there are two
+      const p = turned([x, y], -SCENE.angle), d = SCENE.full.cy - SCENE.box.cy, size = SCENE.full.h / 0.94;
+      const view = (r.width + r.height - across(r)) / scale, free = Math.max(0, size - view) / 2;
+      return turned([p[0], Math.max(d - free, Math.min(d + free, p[1]))], SCENE.angle);
+    }
     if (SCENE.kind !== "plan" || !SCENE.full) return [x, y];
     const a = (SCENE.angle * Math.PI) / 180, fx = SCENE.full.cx - SCENE.box.cx, fy = SCENE.full.cy - SCENE.box.cy;
     const dx = fx * Math.cos(a) - fy * Math.sin(a), dy = fx * Math.sin(a) + fy * Math.cos(a);
@@ -1574,7 +1678,8 @@ export function mount(element, options = {}) {
   function homePan(r, scale) {
     if (!SCENE.focus) return [0, 0];
     const a = (SCENE.angle * Math.PI) / 180, x = SCENE.focus[0] - SCENE.box.cx, y = SCENE.focus[1] - SCENE.box.cy;
-    return clampPan([x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)], r, scale);
+    const pan = [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+    return SCENE.round ? pan : clampPan(pan, r, scale);
   }
   // names that would overlap on screen: the later ones are hidden (they show on hover)
   function declutter() {
@@ -1702,6 +1807,7 @@ export function mount(element, options = {}) {
   }
   function endGlide(G) {
     dropOld(G);
+    if (G.globe && SCENE.round) drawAround(SCENE.round, G.globe.to);
     G.view(G.to.cx, G.to.cy, G.to.scale);
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (svg) svg.style.opacity = "";
@@ -1741,24 +1847,45 @@ export function mount(element, options = {}) {
     if (SCENE.zoom0 !== undefined) SCENE.zoom0 = Math.max(min, Math.min(max, SCENE.zoom0));
     const scale = (SCENE.scale = base * SCENE.zoom);
     if (SCENE.home) SCENE.pan = homePan(r, scale);
-    SCENE.pan = keepOnFull(SCENE.pan, r, scale);
+    const rd = SCENE.round;
+    if (rd?.globe) {
+      // moving the view of a globe turns it
+      rd.centre = SCENE.home ? rd.home : rolled(rd.sf, SCENE_C, rd.centre, turned(SCENE.pan, -SCENE.angle));
+      SCENE.pan = [0, 0];
+    } else SCENE.pan = keepOnFull(SCENE.pan, r, scale);
     const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
     const viewOf = (el) => (x, y, k) => {
       const w = r.width / k, h = r.height / k;
       el.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
       el.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
     };
-    const view = viewOf(svg);
+    const look = viewOf(svg);
+    // a cylinder is drawn again around the middle of the view when its ends would come in sight
+    const view = !rd || rd.globe ? look : (x, y, k) => {
+      const [px] = turned([x - SCENE.box.cx, y - SCENE.box.cy], -SCENE.angle), at = (SCENE.box.cx + px) / SCENE_C;
+      if (Math.abs(at - rd.drawn.x) > slack(rd.sf, across(r) / (k * SCENE_C))) drawAround(rd, { x: at });
+      rd.centre = { x: at };
+      look(x, y, k);
+    };
     byId("plan").classList.toggle("far-small", SCENE.kind !== "graph" && scale * SCENE_C < FAR_MIN_PX);
     updateViewButtons(min, max);
-    if (going) { going.to = { cx, cy, scale }; going.view = view; return; }
+    if (going) { going.to = { cx, cy, scale }; going.view = view; going.globe &&= { from: going.globe.from, to: rd.centre }; return; }
+    if (rd?.globe && !glide?.round) drawAround(rd, rd.centre);
     view(cx, cy, scale);
     const to = { cx, cy, scale };
     let start = null, old = null;
     if (from === undefined && !reducedMotion()) {
       // another place on the same map: a glide, fast, eased in and out, with the scale eased in its
       // logarithm so that a zoom feels even
-      if (glide && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) start = glide;
+      if (glide?.round) {
+        if (rd.globe) start = { cx, cy, scale: glide.scale, globe: { from: glide.round, to: rd.centre } };
+        else {
+          // the same point of the cylinder, on the side of the new place it is nearest to
+          const W = rd.sf.width * SCENE_C, d = glide.at[0] - (SCENE.box.cx + turned(SCENE.pan, -SCENE.angle)[0]);
+          const [x, y] = turned([glide.at[0] - Math.round(d / W) * W - SCENE.box.cx, glide.at[1] - SCENE.box.cy], SCENE.angle);
+          start = { cx: SCENE.box.cx + x, cy: SCENE.box.cy + y, scale: glide.scale };
+        }
+      } else if (glide && (Math.hypot(glide.cx - cx, glide.cy - cy) * scale > 2 || Math.abs(glide.scale - scale) > 1e-6)) start = glide;
       // a place on another map. The two plans are lined up wherever they can be, so the move is one
       // camera: through the places both draw (the village around the chapel's nave), else the place
       // entered over its outline on the map left (or the place left over its outline on the new one).
@@ -1787,9 +1914,11 @@ export function mount(element, options = {}) {
     if (start) {
       applyAngle(svg, SCENE.angle);
       const dist = Math.hypot(start.cx - cx, start.cy - cy) * scale;
-      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old?.black ? 700 : old ? Math.max(420, Math.min(720, 380 + Math.abs(Math.log(start.scale / scale)) * 120 + dist / 6)) : Math.max(280, Math.min(560, 240 + dist / 4)), view, old });
+      const G = (GLIDE = { loc: SCENE.loc, from: start, to, t0: performance.now(), ms: old?.black ? 700 : old ? Math.max(420, Math.min(720, 380 + Math.abs(Math.log(start.scale / scale)) * 120 + dist / 6)) : Math.max(280, Math.min(560, 240 + dist / 4)), view, old, globe: start.globe });
+      if (G.globe) G.ms = 700;
       const frame = (k) => {
         const e = easeInOut(k), v = lerpView(G.from, G.to, e);
+        if (G.globe) drawAround(rd, between(G.globe.from, G.globe.to, e));
         G.view(v.cx, v.cy, v.scale);
         if (G.old) {
           const o = G.old.follow(v);
@@ -1817,6 +1946,7 @@ export function mount(element, options = {}) {
       return;
     }
     if (through) through.svg.remove?.();
+    if (rd?.globe) drawAround(rd, rd.centre);
     if (from !== undefined) turnView(svg, view, from, { angle: SCENE.angle, pan: SCENE.pan, scale }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
   }
 
@@ -1835,7 +1965,7 @@ export function mount(element, options = {}) {
       SCENE.home = false;
     }
     // zooming out of a map brings all of it into view
-    if (SCENE.fill && f < 1) SCENE.pan = clampPan(SCENE.pan, r, base * z);
+    if (SCENE.fill && f < 1 && !SCENE.round) SCENE.pan = clampPan(SCENE.pan, r, base * z);
     SCENE.zoom = z;
     fitScene();
   }
@@ -1980,7 +2110,9 @@ export function mount(element, options = {}) {
     const stage = byId("stage");
     stage.classList.toggle("hub", hub);
     stage.classList.add("planned"); // every place has the plan area now: its plan, or the graph
-    stage.classList.toggle("graph", !planned);
+    // on a cylinder or a globe, a place that stands on the map and holds no others is shown there
+    const onMap = !planned && isSiteMark(loc) && !hasPlaces(loc.id) && !!CORE.surfaceOf(mapIdOf(loc));
+    stage.classList.toggle("graph", !planned && !onMap);
     setRose(locId);
     const grid = gridOf(locId);
     byId("legend-scale").textContent = grid ? t(shapeOf(loc)?.hex ? "1 hex = {0} {1}" : "1 square = {0} {1}", grid.size, grid.unit) : "";
@@ -2056,7 +2188,7 @@ export function mount(element, options = {}) {
       : `<p class="detail-hint">${t(planned ? "Nothing is placed on this plan." : "Nothing here.")}</p>`;
     HL = null;
     const placed = (!planned || levelsOf(loc.id)) && placedInside(loc);
-    if (placed) renderInside(loc, placed); else if (planned) renderScene(loc); else renderGraph(loc);
+    if (placed) renderInside(loc, placed); else if (planned || onMap) renderScene(loc); else renderGraph(loc);
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -2419,10 +2551,11 @@ export function mount(element, options = {}) {
     // where a place is on its map: two whole numbers, or it is not placed (they go into the drawing as they are)
     const placed = (o) => Number.isInteger(o.origin?.x) && Number.isInteger(o.origin?.y);
     const world = { ...given, objects: given.objects.map((o) => (o?.origin && !placed(o) ? { ...o, origin: undefined } : o)) };
-    const w = indexWorld(world);
-    if (!w.root) throw new Error(t("No root location (a location without a parent)."));
-    W = w;
+    const before = CORE;
     CORE = readWorld(world);
+    const w = indexWorld(world);
+    if (!w.root) { CORE = before; throw new Error(t("No root location (a location without a parent).")); }
+    W = w;
     BYID = null;
     WHERE.clear();
     loadPlay();
