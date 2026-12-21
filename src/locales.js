@@ -105,6 +105,24 @@ const fr = {
   // groups and their parts (OWF 0.12), kinds of ground on hover
   middle: "milieu", "partly {0}": "en partie {0}", "{0}, by {1}": "{0}, près de {1}",
   "A group of places: the party is always in one of its parts, and its parts without a name go by its name.": "Un ensemble de lieux : le groupe est toujours dans l’une de ses parties, et celles qui n’ont pas de nom portent le sien.",
+  // travelling on a hex map (SPEC §13.10)
+  "Travel to…": "Voyager vers…", "Travel to a place and see how far and how long it is": "Voyager vers un lieu, et voir la distance et la durée",
+  "Close ( Esc )": "Fermer ( Échap )", Destination: "Destination", "Find a place…": "Chercher un lieu…", "The traveller": "Le voyageur",
+  "Pace per day": "Allure par jour", "Unit of the pace": "Unité de l’allure", "Slow ground: ×": "Terrain lent : ×",
+  "Can cross deep water": "Peut traverser l’eau profonde", "A day of travel is {0} hours.": "Une journée de voyage compte {0} heures.",
+  "Go there": "Y aller", "From {0}. Choose a place, or click one on the map.": "Depuis {0}. Choisis un lieu, ou clique-en un sur la carte.",
+  "Passing: {0}": "En passant par : {0}",
+  "The pace must be more than 0.": "L’allure doit être supérieure à 0.", "Slow ground must be 1 or more.": "Le terrain lent doit valoir 1 ou plus.",
+  "about 1 minute": "environ 1 minute", "about {0} minutes": "environ {0} minutes", "about 1 hour": "environ 1 heure", "about {0}½ hours": "environ {0} h 30", "On the map of:": "Sur la carte de :", "about {0} hours": "environ {0} heures",
+  "1 day": "1 jour", "{0} days": "{0} jours", "1 cell": "1 case", "{0} cells": "{0} cases",
+  "There is no way on foot between these places. Turn on “Can cross deep water” and there is one.": "Il n’y a pas de chemin à pied entre ces lieux. Avec « Peut traverser l’eau profonde », il y en a un.",
+  "There is no way between these places: impassable ground or a wall is in the way.": "Il n’y a pas de chemin entre ces lieux : un terrain infranchissable ou un mur barre la route.",
+  "These two places are on different levels of the map.": "Ces deux lieux sont sur des niveaux différents de la carte.",
+  "These two places are not on the same map.": "Ces deux lieux ne sont pas sur la même carte.",
+  "Routes are measured on hex maps only.": "Les trajets ne se mesurent que sur des cartes à hexagones.",
+  "One of these places has no ground to travel on.": "L’un de ces lieux n’a pas de terrain où passer.",
+  "The pace or the slow-ground factor is not valid.": "L’allure ou le facteur de terrain lent n’est pas valide.",
+  "That place is not known.": "Ce lieu est inconnu.",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };

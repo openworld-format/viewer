@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.16.0 — 2026-12-21
+
+Follows OpenWorld Format 0.14. Needs openworld-core 0.9.0 (`routeMaps`, and the row shift of each cell): with an older core the feature does not appear.
+
+- **Travel to…** (SPEC §13.10). On a hex map with other places on it, a "Travel to…" button opens a panel: choose a destination (type its name, or click it on the map), set the traveller (pace per day in mi or km, "Slow ground: ×", "Can cross deep water"), and read the distance and time, with the main places passed. "Go there" moves the party; closing, Escape or moving away removes the line. A room in a village on the map travels from the village.
+- **Several maps and levels.** The panel measures on the nearest hex map the place is on, and when there are several (a town with a map of its own on a region's map) offers "On the map of:". On a map with levels it follows the level shown, and a level button changes what is offered and measured. When the party's place is not drawn on the map, the plan area shows that map while the panel is open; closing puts the room's plan back with its view and levels.
+- **Destinations have texts of their own.** Places with the same name are told apart by where they lie, then by a number; the text names exactly one place, and the destination goes as soon as the text matches none.
+- **The route is a line** through the cells, from a dot to a target, over the ground and under the names and markers, on flat maps, across the join of a cylinder and on a globe (the part behind the horizon is not drawn). The view moves to show all of it where the map allows.
+- **Time.** A day of travel is 8 hours: under a day it is "about N hours", to the half hour from an hour ("about 3½ hours", "environ 3 h 30"), and minutes under an hour; from a day it is days. Without a grid only the number of cells shows; without convertible units, only the distance. When there is no route, a sentence says why; with no way on foot, it says that "Can cross deep water" gives one.
+- **The traveller is kept in this browser**, for every world, under `openworld-viewer:traveller` (default 24 mi a day, slow × 2, no water). Not kept when the page keeps the state (`onChange`) or `storageKey` is `false`.
+
 ## 0.15.0 — 2026-12-20
 
 Follows OpenWorld Format 0.14.

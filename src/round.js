@@ -36,7 +36,27 @@ function cornersOf(sf, X, Y) {
 export function project(sf, C, centre) {
   if (sf.form === "cylinder") {
     const g = DMShape.grid(true), W = sf.width;
-    return { sf, centre, at(X, Y) {
+    return { sf, centre,
+      // a line through cells [[X, Y], …]: one unbroken path, drawn at each of the copies of the world in sight
+      line(cells) {
+        const xs = [];
+        let k = 0;
+        cells.forEach(([X, Y], i) => {
+          const [px, py] = g.centre(X, Y);
+          let x = px + k * W;
+          if (i && Math.abs(x - xs[i - 1][0]) > W / 2) { k -= Math.round((x - xs[i - 1][0]) / W); x = px + k * W; }
+          xs.push([x, py]);
+        });
+        const lo = Math.min(...xs.map((p) => p[0])), hi = Math.max(...xs.map((p) => p[0])), first = Math.round((centre.x - (lo + hi) / 2) / W);
+        const copies = [];
+        for (const m of [first, first - 1, first + 1]) {
+          if (m !== first && (hi + m * W < centre.x - W / 2 - MARGIN || lo + m * W > centre.x + W / 2 + MARGIN)) continue;
+          const pts = xs.map(([x, y]) => [(x + m * W) * C, y * C]);
+          copies.push({ pts: [pts], start: pts[0], end: pts[pts.length - 1], main: m === first });
+        }
+        return copies;
+      },
+      at(X, Y) {
       const [px, py] = g.centre(X, Y), corners = g.corners(X, Y);
       const first = Math.round((centre.x - px) / W), out = [];
       for (const k of [first, first - 1, first + 1]) {
@@ -48,7 +68,35 @@ export function project(sf, C, centre) {
   }
   const { lon, lat } = centre, sl = Math.sin(lon), cl = Math.cos(lon), sp = Math.sin(lat), cp = Math.cos(lat), R = sf.radius;
   const turn = ([x, y, z]) => { const z1 = x * sl + z * cl; return [x * cl - z * sl, y * cp - z1 * sp, y * sp + z1 * cp]; };
-  return { sf, centre, at(X, Y) {
+  return { sf, centre,
+    // a line through cells [[X, Y], …], along the globe; the part behind it is left out: [{ pts: [[[x, y], …], …], start, end }]
+    line(cells) {
+      const spots = cells.map(([X, Y]) => sf.position(X, Y)), runs = [];
+      let run = null;
+      const seen = (q) => { const [x, y, z] = turn(q); return { z, at: [x * C, -y * C] }; };
+      const put = (s) => { if (!run) runs.push((run = [])); run.push(s.at); };
+      let last = null;
+      for (let i = 0; i < spots.length; i++) {
+        const steps = i ? 6 : 1;
+        for (let s = 1; s <= steps; s++) {
+          const q = i ? add(spots[i - 1].map((c) => c * (1 - s / steps)), spots[i].map((c) => c * (s / steps))) : spots[0], l = Math.hypot(...q) / R;
+          const now = seen(q.map((c) => c / l));
+          if (now.z >= 0) {
+            // coming round the rim: the line starts on it
+            if (!run && last) { const k = last.z / (last.z - now.z); put({ at: [last.at[0] + (now.at[0] - last.at[0]) * k, last.at[1] + (now.at[1] - last.at[1]) * k] }); }
+            put(now);
+          } else if (run) {
+            const k = last.z / (last.z - now.z);
+            put({ at: [last.at[0] + (now.at[0] - last.at[0]) * k, last.at[1] + (now.at[1] - last.at[1]) * k] });
+            run = null;
+          }
+          last = now;
+        }
+      }
+      const a = seen(spots[0]), b = seen(spots[spots.length - 1]);
+      return [{ pts: runs, start: a.z >= 0 ? a.at : null, end: b.z >= 0 ? b.at : null, main: true }];
+    },
+    at(X, Y) {
     const { p, pts } = cornersOf(sf, X, Y), [cx, cy, depth] = turn(p);
     if (depth < 0) return [];
     return [{ c: [cx * C, -cy * C], near: depth > R * 0.35, twin: false, pts: pts.map((q) => {
