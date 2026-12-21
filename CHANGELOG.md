@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.0 — unreleased
+## 0.17.0 — 2026-12-21
 
 Follows OpenWorld Format 0.15. Needs openworld-core 0.10.0 (`encounterRolls`, `rollTable`, `travelTable`, `lightOf`, `lightSource`, `lightOnMap`; the cells of a route have `cost` and `days`): with core 0.9.0 everything works as in 0.16, without encounters or light.
 
