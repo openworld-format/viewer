@@ -702,6 +702,7 @@
     .travel-btn { right: 10px; }
     /* under the Travel button, on the plan (at the bottom of the stage it would be out of sight, or under the open panel's buttons) */
     .light-btn { right: 10px; top: 52px; bottom: auto; }
+    &.travelling .travel-btn, &.travelling .light-btn, &.lighting .travel-btn, &.lighting .light-btn { z-index: 31; } /* over the plan, which stays in sight above the panels */
     &.travelling.lighting .stage.planned .plan-area { height: 36vh; }
     .light { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* while the panel is open the plan stays in sight, above it, whatever the panel's length: the line and its numbers */
