@@ -1098,6 +1098,9 @@ export function mount(element, options = {}) {
   // the journey rolled with "Set out", while the panel shows it: { route, results: [{ roll, result, n }], leftover, hours, total,
   //   capped, hoursOf (of each step), used (Map: table id -> Set of the entries of a sequence used so far) }
   let JOURNEY = null;
+  // what a trip changes in the state of play (the clock, the entries used), kept only when the party really moves: set before
+  // `arrive`, which may ask "Which way?", run by `render` when the party is in its new place, dropped by a cancel or by closing
+  let COMMIT = null;
   // kept as the play state is: not when the page keeps that itself (onChange), nor with storageKey: false
   const travelKept = () => !OPT.onChange && OPT.storageKey !== false;
   function readTraveller() {
@@ -1221,6 +1224,7 @@ export function mount(element, options = {}) {
     TRAVEL = null;
     ROUTE = null;
     JOURNEY = null;
+    COMMIT = null;
     ROOT.classList.remove("travelling");
     const panel = byId("travel");
     if (panel) panel.hidden = true;
@@ -1344,22 +1348,24 @@ export function mount(element, options = {}) {
     const ends = routeLine(proj).flatMap((c) => [c.start && [c.start, -1], c.end && [c.end, 1]]).filter(Boolean);
     return marksSvg(marks, ends);
   }
-  // what happened is kept in the state of play, then the party goes; `index`: the encounter it stops at, or -1 to arrive
+  // the party goes, and what happened is kept in the state of play once it has moved; `index`: the encounter it stops at, or -1 to arrive
   function finishJourney(index) {
     const J = JOURNEY, T = TRAVEL;
     if (!J || !T || !T.to) return;
     const upTo = index < 0 ? J.results.length - 1 : index;
-    J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
     const leftover = index < 0 ? cleanLeftover(J.leftover) : 0; // stopping: the clock has just rolled
-    if (leftover) PLAY.leftover = leftover; else delete PLAY.leftover;
-    savePlay();
-    const to = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
-    settle(to);
+    const apply = () => {
+      J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
+      setLeftover(leftover);
+    };
+    settle(index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map), apply);
   }
-  // the party goes to a place; when it is where it is, the panel closes
-  function settle(to) {
-    if (to === HERE) return closeTravel();
-    refreshTravel(false); // while a question is asked (several ways), the panel is as before, with the clock as it now is
+  const setLeftover = (n) => { if (n) PLAY.leftover = n; else delete PLAY.leftover; savePlay(); };
+  // the party goes to a place, and `apply` is done when it has gone; where it already is, the panel closes and it is done now.
+  // Cancelled (the question "Which way?"), nothing is used up and the journey stays
+  function settle(to, apply) {
+    if (to === HERE) { apply(); return closeTravel(); }
+    COMMIT = apply;
     arrive(to);
   }
   function showCreature(id) {
@@ -1412,7 +1418,8 @@ export function mount(element, options = {}) {
     if (!TRAVEL?.to) return;
     if (JOURNEY) return finishJourney(-1);
     if (TRAVEL.plan?.rolls.length) return setOut();
-    if (TRAVEL.plan) { if (TRAVEL.plan.leftover) PLAY.leftover = cleanLeftover(TRAVEL.plan.leftover); else delete PLAY.leftover; savePlay(); }
+    const left = TRAVEL.plan ? cleanLeftover(TRAVEL.plan.leftover) : null;
+    if (left !== null) COMMIT = () => setLeftover(left);
     arrive(TRAVEL.to);
   }
   // a place picked on the map: the one of the destinations it is, or is in
@@ -2494,7 +2501,11 @@ export function mount(element, options = {}) {
   function render(locId, focusId) {
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
-    if (HERE !== locId) { CAME_FROM = HERE; dropTravel(); } // the party moved away: the line goes
+    if (HERE !== locId) {
+      CAME_FROM = HERE;
+      if (COMMIT) { const apply = COMMIT; COMMIT = null; apply(); } // the trip is over: what it changed is kept
+      dropTravel();
+    } // the party moved away: the line goes
     HERE = locId;
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
@@ -3002,9 +3013,9 @@ export function mount(element, options = {}) {
     if (sh && W) return showToPlayers(get(sh.dataset.show));
     if (ev.target.closest("[data-handout-close]")) return byId("handout").close();
     const wy = ev.target.closest("[data-way]");
-    if (wy) { const w = WAYS[Number(wy.dataset.way)]; byId("way-pick").close(); WAYS = []; if (w) takeWay(w); return; }
+    if (wy) { const w = WAYS[Number(wy.dataset.way)]; byId("way-pick").dataset.chosen = "1"; byId("way-pick").close(); WAYS = []; if (w) takeWay(w); else COMMIT = null; return; }
     const pw = ev.target.closest("[data-pass]");
-    if (pw) { ev.preventDefault(); byId("pass-warn").close(); const f = PENDING; PENDING = null; if (pw.dataset.pass === "go" && f) f(); return; }
+    if (pw) { ev.preventDefault(); if (pw.dataset.pass === "go") byId("pass-warn").dataset.chosen = "1"; byId("pass-warn").close(); const f = PENDING; PENDING = null; if (pw.dataset.pass === "go" && f) f(); else COMMIT = null; return; }
     const ac = ev.target.closest("[data-action]");
     if (ac) { ac.closest("details")?.removeAttribute("open"); return OPT.actions?.[Number(ac.dataset.action)]?.onSelect?.(); }
     const rs = ev.target.closest("[data-reset]");
@@ -3035,6 +3046,8 @@ export function mount(element, options = {}) {
     }
   });
   on(window, "hashchange", route);
+  // a question asked on the way ("Which way?", an obstacle) closed with Escape or Cancel: the trip did not happen
+  for (const id of ["way-pick", "pass-warn"]) on(byId(id), "close", () => { if (!byId(id).dataset.chosen) COMMIT = null; delete byId(id).dataset.chosen; });
   on(ROOT, "input", (ev) => {
     if (!TRAVEL) return;
     if (ev.target.id === "travel-to") typedDestination();
