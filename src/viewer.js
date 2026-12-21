@@ -1223,7 +1223,7 @@ export function mount(element, options = {}) {
   // the traveller as typed, or the sentence that says what is wrong (the field is marked)
   function typedTraveller() {
     const field = (id, ok) => { const el = byId(id); if (ok) el.removeAttribute("aria-invalid"); else el.setAttribute("aria-invalid", "true"); return ok; };
-    const number = (id) => (byId(id).value.trim() === "" ? NaN : Number(byId(id).value));
+    const number = (id) => (byId(id).value.trim() === "" ? Number.NaN : Number(byId(id).value));
     const size = number("travel-pace"), factor = number("travel-slow");
     const paceOk = field("travel-pace", validPace(size)), slowOk = field("travel-slow", validSlow(factor));
     if (!paceOk) return { error: t("The pace must be more than 0.") };
