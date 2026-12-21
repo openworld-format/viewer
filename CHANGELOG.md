@@ -2,6 +2,7 @@
 
 ## 0.19.0 — unreleased
 
+- **Travel and Light together**: with both panels open they no longer cover each other. On a window of 1180 px or more Light stands to the left of Travel; on a narrower one they share the height of the plan (each scrolls inside itself). On a phone the Light button sits under the Travel button on the plan (it was at the foot of the page, under the open panel's buttons, and could not be reached after opening Travel), and the plan is a little shorter while both are open.
 - **`browse: false`** (a mount option, only with `player: true`; default `true`, with which nothing changes): a player's screen that stays on the party's place, for a shared table screen or players' phones. The players still drag, zoom (wheel, pinch, + and −), turn the view and open cards, but nothing takes the view to another place: a click on another room, a place drawn around it, an exit, a marker in another room or an "Unexplored" exit does nothing (the hover box still shows), and so does Enter on it. There is no "Places" button and no "Go to a place…" search, the path at the top and the other links to places are plain text, there is no "Back to the party", and the levels of a plan (which are other rooms) are not offered. The address (`#id`, Back, Forward) does not move the view, and the viewer leaves the address and `document.title` alone. `viewer.update({ world, state, here })` still moves the view when the party moves, as usual, and keeps zoom and turn when it stays.
 ## 0.18.0 — 2026-12-21
 

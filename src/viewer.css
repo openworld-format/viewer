@@ -675,6 +675,17 @@
   /* with the panel open, a click on the map picks a place instead of going there */
   &.travelling .plan-area .nb, &.travelling .plan-area .site-mk { cursor: crosshair; }
 
+  /* Travel and Light open together (beside the plan, over it): never one over the other. On a wide window Light stands to the left of
+     Travel; on a narrower one they share the height of the plan, Travel above, Light below, each scrolling inside itself */
+  @media (min-width: 901px) {
+    &.travelling.lighting .travel { max-height: calc(50% - 55px); }
+    &.travelling.lighting .light { max-height: calc(50% - 55px); overflow-y: auto; }
+  }
+  @media (min-width: 1180px) {
+    &.travelling.lighting .travel, &.travelling.lighting .light { max-height: calc(100% - 60px); }
+    &.travelling.lighting .light { right: calc(max(20%, 230px) + 340px); }
+  }
+
   @media (max-width: 900px) {
     .side, .detail { position: static; width: auto; min-width: 0; border: 0; }
     .stage.planned { overflow-y: auto; }
@@ -689,7 +700,9 @@
     .stage.planned .plan-area { order: -2; flex: none; }
     .stage.planned .levels { order: -1; }
     .travel-btn { right: 10px; }
-    .light-btn { right: 10px; }
+    /* under the Travel button, on the plan (at the bottom of the stage it would be out of sight, or under the open panel's buttons) */
+    .light-btn { right: 10px; top: 52px; bottom: auto; }
+    &.travelling.lighting .stage.planned .plan-area { height: 36vh; }
     .light { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* while the panel is open the plan stays in sight, above it, whatever the panel's length: the line and its numbers */
     &.travelling .stage.planned .plan-area, &.lighting .stage.planned .plan-area { position: sticky; top: 0; z-index: 30; height: 42vh; background: var(--bg); border-bottom: 1px solid var(--line); }
