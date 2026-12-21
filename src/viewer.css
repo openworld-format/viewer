@@ -616,6 +616,7 @@
     padding: 4px 6px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
   }
   .travel-row input { width: 5.5em; }
+  .travel-row:not(:has(select)) { padding-right: 62px; }
   .travel input[aria-invalid="true"] { border-color: var(--c-trap); outline: 1px solid var(--c-trap); }
   .travel-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .travel-check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
@@ -637,6 +638,11 @@
   .scene-svg .route-end-halo { stroke: var(--panel); stroke-width: 24px; }
   .scene-svg .route-end { stroke: var(--c-route); stroke-width: 18px; }
   .scene-svg .route-end-eye { stroke: var(--panel); stroke-width: 7px; }
+  .scene-svg .route-ring { fill: none; vector-effect: non-scaling-stroke; r: calc(var(--px) * 17px); }
+  .scene-svg .route-ring-halo { stroke: var(--panel); stroke-width: 8px; }
+  .scene-svg .route-ring-big { r: calc(var(--px) * 22px); }
+  .scene-svg .route-ring-start { stroke: var(--c-route); stroke-width: 3px; }
+  .scene-svg .route-ring-end { stroke: var(--c-route); stroke-width: 4px; r: calc(var(--px) * 22px); }
   /* with the panel open, a click on the map picks a place instead of going there */
   &.travelling .plan-area .nb, &.travelling .plan-area .site-mk { cursor: crosshair; }
 

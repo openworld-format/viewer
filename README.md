@@ -4,6 +4,7 @@ Embeddable viewer for [OpenWorld Format](https://openworld.observer) (`.owf`) ta
 
 It is the viewer of [openworld.observer](https://openworld.observer), where you can [try it on the example world](https://openworld.observer/example).
 
+- **Travel**: on a hex map, "Travel to…" draws the quickest way to another place and says how far it is, how long it takes, and what it passes (SPEC §13.10, openworld-core 0.9). The pace belongs to the traveller, not to the world: it is kept in this browser (unless the page keeps the state or `storageKey` is `false`).
 - **Round worlds**: a hex map can be a cylinder you scroll round without end, or a globe you turn (OWF 0.14).
 - **One location at a time**: its description, what is in it, its exits around it by compass direction, and its floor plan (square or hex grids, terrain, roads, doors open or closed, secret passages).
 - **The whole place around it**: the other rooms of the same building, floor or village, with what is in them, faded. Zoom with the buttons, the wheel or a pinch; drag to move around.

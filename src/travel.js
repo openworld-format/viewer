@@ -13,9 +13,9 @@ export const DEFAULT_TRAVELLER = Object.freeze({ pace: Object.freeze({ size: 24,
 /** whether the core that is installed can measure a route (openworld-core 0.9) */
 export const canMeasure = (core) => typeof core?.routePlaces === "function" && typeof core?.routeResult === "function";
 
-/** a pace as typed, or null: a number above 0 */
+/** whether a pace as typed is right: a number above 0 */
 export const validPace = (size) => typeof size === "number" && Number.isFinite(size) && size > 0;
-/** a slow-ground factor as typed, or null: a number of 1 or more */
+/** whether a slow-ground factor as typed is right: a number of 1 or more */
 export const validSlow = (slow) => typeof slow === "number" && Number.isFinite(slow) && slow >= 1;
 
 /** what was kept, field by field: a field that is not right is the default */
@@ -107,8 +107,10 @@ export const pointsOf = (copies) => copies.flatMap((c) => c.pts.flat());
 export function lineSvg(copies) {
   const d = copies.flatMap((c) => c.pts.filter((p) => p.length > 1).map((p) => `M${p.map(([x, y]) => `${round2(x)} ${round2(y)}`).join("L")}`)).join("");
   const dot = (cls, [x, y]) => `<path class="${cls}" d="M${round2(x)} ${round2(y)}h0"/>`;
+  // a ring round the end, so that it shows round a marker drawn over it (a village, a port)
+  const ring = (cls, [x, y]) => `<circle class="route-ring ${cls}" cx="${round2(x)}" cy="${round2(y)}"/>`;
   const at = (key) => copies.map((c) => c[key]).filter(Boolean);
   return `<g class="route-line" aria-hidden="true"><path class="route-halo" d="${d}"/><path class="route-core" d="${d}"/>`
-    + `${at("start").map((p) => dot("route-start-halo", p) + dot("route-start", p)).join("")}`
-    + `${at("end").map((p) => dot("route-end-halo", p) + dot("route-end", p) + dot("route-end-eye", p)).join("")}</g>`;
+    + `${at("start").map((p) => dot("route-start-halo", p) + ring("route-ring-halo", p) + ring("route-ring-start", p) + dot("route-start", p)).join("")}`
+    + `${at("end").map((p) => dot("route-end-halo", p) + ring("route-ring-halo route-ring-big", p) + ring("route-ring-end", p) + dot("route-end", p) + dot("route-end-eye", p)).join("")}</g>`;
 }

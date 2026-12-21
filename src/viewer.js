@@ -1219,8 +1219,10 @@ export function mount(element, options = {}) {
         whole: main.every((c) => c.start && c.end && c.pts.length === 1) };
     };
     let { pts, whole } = seen();
+    // beside the panel, when it lies over the plan: the route is kept in the part of the plan left free
+    const free = !matchMedia("(max-width: 900px)").matches && !byId("travel").hidden ? byId("travel").offsetWidth + 24 : 0;
     const pan = rd?.globe ? [0, 0] : SCENE.pan, margin = 28 / SCENE.scale, hw = r.width / SCENE.scale / 2 - margin, hh = r.height / SCENE.scale / 2 - margin;
-    if (whole && pts.every(([x, y]) => Math.abs(x - pan[0]) <= hw && Math.abs(y - pan[1]) <= hh)) return;
+    if (whole && pts.every(([x, y]) => x >= pan[0] - hw && x <= pan[0] + hw - free / SCENE.scale && Math.abs(y - pan[1]) <= hh)) return;
     if (rd?.globe) {
       // turn the globe to the middle of the route
       rd.centre = middle(rd.sf, cells);
@@ -1229,9 +1231,11 @@ export function mount(element, options = {}) {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), globe = !!rd?.globe;
     const w = globe ? 2 * Math.max(...xs.map(Math.abs)) : Math.max(...xs) - Math.min(...xs);
     const h = globe ? 2 * Math.max(...ys.map(Math.abs)) : Math.max(...ys) - Math.min(...ys);
-    const fits = Math.min(w ? (r.width * 0.86) / w : Infinity, h ? (r.height * 0.86) / h : Infinity) / base;
+    const fits = Math.min(w ? ((r.width - free) * 0.86) / w : Infinity, h ? (r.height * 0.86) / h : Infinity) / base;
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom, fits));
-    SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    const shift = free / 2 / (base * SCENE.zoom); // the middle of the free part is left of the plan's
+    if (globe) rd.centre = rolled(rd.sf, SCENE_C, rd.centre, turned([shift, 0], -SCENE.angle));
+    SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2 + shift, (Math.min(...ys) + Math.max(...ys)) / 2];
     SCENE.home = false;
     fitScene();
   }
