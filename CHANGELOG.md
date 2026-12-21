@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.16.0 — unreleased
+## 0.16.0 — 2026-12-21
 
 Follows OpenWorld Format 0.14. Needs openworld-core 0.9.0 (`routeMaps`, and the row shift of each cell): with an older core the feature does not appear.
 
