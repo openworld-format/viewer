@@ -14,6 +14,7 @@ import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
 import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
   MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
+import { fogImage, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, veilSvg } from "./light.js";
 
 const DMShape = globalThis.DMShape;
@@ -1132,6 +1133,45 @@ export function mount(element, options = {}) {
   const globeBox = (sf) => { const r = sf.radius * SCENE_C; return { x0: -r, y0: -r, x1: r, y1: r }; };
   const globeDisc = (rd, cls) => (rd?.globe ? `<circle class="${cls}" r="${rd.sf.radius * SCENE_C}"/>` : "");
 
+  // ---------- fog of war on a player's plan (fog.js) ----------
+  // What has no known cell is covered by one pre-rendered image of fog (a soft, ragged edge round the known cells), in the plan's own
+  // units, so that moving, zooming and turning the plan only move a picture. It is made again only when the known cells change; the
+  // new fog then fades in over the old one. On a globe the cover is the disc less the cells, blurred by a filter: the view is turned
+  // by hand there and the cells are drawn again at each step, so a bitmap would be made over and over.
+  const FOGS = new Map(); // the last images made, by what they were made of
+  let FOG_SHOWN = null; // what the last plan drew: { group, key, img }, for the fade to the next
+  let FOG_N = 0;
+  const fogColour = () => rgbOf(getComputedStyle(ROOT).getPropertyValue("--fog"), matchMedia("(prefers-color-scheme: dark)").matches ? [46, 44, 54] : [214, 218, 222]);
+  function fogLayer(group, geos, full, round) {
+    const d = geos.map((g) => g.known || "").join("");
+    if (!d) return "";
+    const rgb = fogColour(), css = `rgb(${rgb.join(" ")})`;
+    if (round?.globe) {
+      const r = round.sf.radius * SCENE_C, id = `owv-fog-${++FOG_N}`;
+      return `<g class="fog" pointer-events="none"><defs><clipPath id="${id}-c"><circle r="${r}"/></clipPath>
+        <filter id="${id}-f" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${0.45 * SCENE_C}"/></filter></defs>
+        <g clip-path="url(#${id}-c)"><path d="M${-r - 20} ${-r - 20}h${2 * r + 40}v${2 * r + 40}h${-2 * r - 40}Z${d}" fill-rule="evenodd" fill="${css}" filter="url(#${id}-f)"/></g></g>`;
+    }
+    const pad = 3.2 * SCENE_C;
+    const box = { x0: full.cx - full.w / 2 - pad, y0: full.cy - full.h / 2 - pad, x1: full.cx + full.w / 2 + pad, y1: full.cy + full.h / 2 + pad };
+    const key = `${keyOf(d)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
+    let img = FOGS.get(key);
+    if (!img) {
+      img = { ...fogImage({ d, box, cell: SCENE_C, rgb }), css };
+      FOGS.set(key, img);
+      if (FOGS.size > 6) FOGS.delete(FOGS.keys().next().value);
+    }
+    // a place became known: the new fog comes up over the old one (not on a round map, which is drawn again as it is moved)
+    const was = FOG_SHOWN;
+    const fade = !round && !!was && was.group === group && was.key !== key && !reducedMotion();
+    FOG_SHOWN = { group, key, img };
+    // the plain colour beyond the image, and the image: it is a hair larger than the hole in the plain colour, so that no seam shows
+    const outside = (m) => `<path d="M-1e5 -1e5H1e5V1e5H-1e5ZM${m.x + 1} ${m.y + 1}h${m.width - 2}v${m.height - 2}h${2 - m.width}Z" fill-rule="evenodd" fill="${m.css}"/>`;
+    const picture = (m, cls) => `<image${cls} href="${m.url}" x="${m.x}" y="${m.y}" width="${m.width}" height="${m.height}" preserveAspectRatio="none"/>`;
+    if (fade) setTimeout(() => ROOT.querySelectorAll(".fog-old").forEach((e) => e.remove()), 900);
+    return `<g class="fog" pointer-events="none">${fade ? `<g class="fog-old">${outside(was.img)}${picture(was.img, "")}</g>` : ""}${outside(img)}${picture(img, fade ? ' class="fog-in"' : "")}</g>`;
+  }
+
   // ---------- light on a plan (SPEC §7.8, §10.11, §13.12, openworld-core 0.10) ----------
   // The plan is shaded where the world says it is dim or dark (a place's `light`, the sources that burn); the party's settings
   // (shading, what it carries, darkvision) belong to this browser like the traveller's; day or night is the game's (PLAY.night).
@@ -1697,7 +1737,7 @@ export function mount(element, options = {}) {
       return best && best[1] * 2 >= plain ? best[0] : null;
     };
     const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [], lightCells = [];
-    const closedDoors = [], leaves = [], secrets = [];
+    const closedDoors = [], leaves = [], secrets = [], knownD = []; // knownD: every cell drawn, for the fog of a player's plan
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
     const doorEdges = new Map(); // glyph -> [{ a, b, c }] its door edges, and the centre of each one's cell
@@ -1712,6 +1752,7 @@ export function mount(element, options = {}) {
     const onRound = (x, y) => { const c = sh.mapCell(x, y); return c ? round.at(...c) : []; };
     sh.rows.forEach((r, y) => [...r].forEach((g, x) => { if (g !== " ") for (const { pts, c, near, twin } of round ? onRound(x, y) : flat(x, y)) {
       const d = `M${pts.map((q) => q.join(" ")).join("L")}Z`;
+      if (PLAYER) knownD.push(d);
       if (g === "#") { solid.push(d); continue; }
       if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       if (round) floorD += d; else { floor.push(`<path class="c-floor" d="${d}"/>`); lightCells.push([x + o.x, y + o.y, d]); }
@@ -1727,7 +1768,8 @@ export function mount(element, options = {}) {
         if (round && !sh.mapStep(x, y, dir)) continue; // the side a pentagon does not have
         const side = sh.dirs.indexOf(dir), e = round ? [...pts[side], ...pts[(side + 1) % pts.length]] : null, f = round ? null : sh.edge(x, y, dir);
         const [ax, ay] = e ? [e[0], e[1]] : P([f[0], f[1]]), [bx, by] = e ? [e[2], e[3]] : P([f[2], f[3]]);
-        const nb = nbAt.get(`${x},${y},${dir}`), open = !!nb;
+        // a player's plan: where open ground ends in what the party does not know, the edge is where the fog begins, not a wall
+        const nb = nbAt.get(`${x},${y},${dir}`), open = !!nb || (PLAYER && !!CORE && !CORE.bounded(room.id));
         if (doorOf.get(g) !== dir) { (!open ? walls : myGroup && groupOf(get(nb))?.id === myGroup ? inner : bounds).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
         if (near && !twin) push(edgesOf, g, [(ax + bx) / 2, (ay + by) / 2]);
         const look = lookOf.get(g);
@@ -1778,7 +1820,7 @@ export function mount(element, options = {}) {
       drawn: x0 < x1,
       hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
       box: x0 < x1 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
-      cellsOf, edgesOf, legend, mean, cells: fl,
+      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""),
     };
   }
 
@@ -2002,7 +2044,7 @@ export function mount(element, options = {}) {
         body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        <g class="here-room">${here.body}${veil(loc, here)}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
+        <g class="here-room">${here.body}${veil(loc, here)}</g>${PLAYER ? fogLayer(`${map}|${level}`, [here, ...around, ...others, ...outside].map((a) => a.g || a), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
         ${isPart(loc) || here.hidden ? "" : hereLabel(loc, here, C)}
         ${groupLabelSvg([...around, { r: loc, g: here }].filter((x) => !x.g.hidden))}`,
         marks: `${outside.map(({ r, g }) => siteMark(r, g)).join("")}${around.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${here.hidden ? "" : sceneMarks(loc, here) + pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside].filter((x) => !x.g.hidden))}`,
@@ -2075,7 +2117,7 @@ export function mount(element, options = {}) {
         body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        ${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
+        ${PLAYER ? fogLayer(`${map}|${key}`, [...parts, ...others].map((a) => a.g).concat(base ? [base] : []), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
         marks: `${parts.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts.filter((x) => !x.g.hidden))}`,
       };
     };

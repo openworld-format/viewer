@@ -6,6 +6,7 @@
 .owv {
   & {
     --bg: #f4f1ea;
+    --fog: #d6dade; /* the fog on a player's plan: a hex colour */
     --panel: #fffdf8;
     --ink: #26221c;
     --quiet: #6e665a;
@@ -32,6 +33,7 @@
   @media (prefers-color-scheme: dark) {
     & {
       --bg: #17151a;
+      --fog: #2e2c36;
       --panel: #221f26;
       --ink: #ece7df;
       --quiet: #a39b8f;
@@ -721,6 +723,10 @@
   .marks > .pin.party { background: var(--accent); }
   .map-svg .node.party rect { stroke: var(--accent); stroke-width: 3; }
   .map-svg .stub.unexplored { opacity: .45; }
+  .scene-svg .fog { pointer-events: none; }
+  .scene-svg .fog-in { animation: owv-fog-in .8s ease-in-out; }
+  @keyframes owv-fog-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .scene-svg .fog-in { animation: none; } }
   &.player .scene-svg .nb, &.player .scene-svg .nb.visited, &.player .scene-svg .nb.unvisited { opacity: .92; }
   &.player .scene-svg .nb.visited .c-floor { fill: var(--panel); }
   &.player .scene-svg .nb.visited .c-wall { stroke: var(--ink); stroke-width: 3px; }
