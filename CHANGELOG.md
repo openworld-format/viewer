@@ -2,7 +2,14 @@
 
 ## 0.18.0 — unreleased
 
-Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`); with 0.10 they are absent and nothing else changes.
+Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`, the boxes "Players see this"); with 0.10 they are absent.
+
+What changes for a page that does not share with players (the DM's screen, with or without game mode):
+- The state of play has a new key, **`party`**: the id of the place where the party is, written when the DM goes to a place in game mode. `onChange` is therefore called on every move in game mode, not only when a place is visited for the first time. A site that keeps the state itself (L'Auberge, for instance) must keep `party` with the rest and give it back in `state` at the next mount (it is a string; a page that validates the keys must let it through). Without it the viewer simply has no party until the DM walks somewhere in game mode.
+- A trip (Go there, Arrive, a stop) marks the places it passed as visited in game mode, not only the one it ends in.
+- The "visited" chip of a place is a button that hides it again (not on the party's own place). "Reset" also clears `party`.
+- A "Back to the party" button shows when the DM looks at another place than `party`.
+- Mounting into an element that already holds a viewer replaces that viewer.
 
 - **Player's screen**: `mount(el, { player: true, world, state, here })` shows what `playerView` gives, changes and stores nothing, lets the players look at the known places freely with a "Back to the party" button and the party marked in the name of its place (a flag). Unexplored exits show as "Unexplored".
 - **`viewer.update({ world, state, here })`** replaces what a player's screen shows in place: a move of the party brings the view to it; otherwise the player stays where they look, keeping zoom, turn, scroll and open cards.

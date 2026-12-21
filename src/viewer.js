@@ -654,8 +654,11 @@ export function mount(element, options = {}) {
   const flagged = (key) => !!PLAY.flags[key];
   // sharing with the players (OPT.sharing, setSharing): a box on each thing says whether they see it, as core's playersSee says for the state as it is
   let SHARING = false, SEE = null;
-  const seeNow = (flags = PLAY.flags) => { const st = { ...snapshot(), flags }; return playersSeeOf(world, st, { here: partyId() }).things; };
-  const playersSee = (id) => (SEE ??= seeNow()).has(id);
+  // what the players will see once they are in the place shown (`assume`), so that a room can be prepared before the party arrives:
+  // { things, blocked }, `blocked` being what no box can show (inside something not found yet)
+  const seeNow = (flags = PLAY.flags) => playersSeeOf(world, { ...snapshot(), flags }, { here: partyId(), assume: HERE ? [HERE] : [] });
+  const playersSee = (id) => (SEE ??= seeNow()).things.has(id);
+  const seeBlocked = (id) => !!(SEE ??= seeNow()).blocked?.has(id);
   const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
   // needs a check to be noticed: hidden, or a trap with a way to spot it
   const needsCheck = (o) => o.visibility === "hidden" || (o.type === "trap" && !!o.detect);
@@ -667,7 +670,11 @@ export function mount(element, options = {}) {
     if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: t("disarmed") });
     const src = sourceOf(o);
     // "Players see this": what core's playersSee says for the present state; `dm-only` things can never go out and have no box
-    if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
+    // (a thing that no box can show says why; a flag stored earlier always has its box, so it can be taken back)
+    if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") {
+      if (!seeBlocked(o.id) || `${o.id}:shown` in PLAY.flags) out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
+      else out.push({ words: t("The players cannot see this yet: it is inside something they have not found.") });
+    }
     if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), lit: o });
     return out;
   }
@@ -2830,6 +2837,7 @@ export function mount(element, options = {}) {
     } else if (COMMIT?.moving) COMMIT = null; // a trip's move that went nowhere never stays armed
     // the party moved away: the line goes
     HERE = locId;
+    SEE = null; // what the players will see is as seen from the place shown
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
@@ -3551,7 +3559,7 @@ export function mount(element, options = {}) {
     if (/:shown$/.test(box.dataset.flag)) {
       const rest = { ...PLAY.flags };
       delete rest[box.dataset.flag];
-      if (seeNow(rest).has(box.dataset.flag.slice(0, -6)) === box.checked) delete PLAY.flags[box.dataset.flag]; else PLAY.flags[box.dataset.flag] = box.checked;
+      if (seeNow(rest).things.has(box.dataset.flag.slice(0, -6)) === box.checked) delete PLAY.flags[box.dataset.flag]; else PLAY.flags[box.dataset.flag] = box.checked;
       savePlay();
       return afterFlags();
     }
