@@ -126,6 +126,7 @@ v.update({ world, state, here });                              // later, in plac
   Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
 - Fog of war covers whatever has no known cell, with a soft, irregular edge, made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.
+- `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, as core's `playersSee` says; ticking writes `<id>:shown`. It turns game mode on and sets `party`.
 - The DM can hide a visited place again (the "visited" chip is a button; not the place where the party is, in game mode).
 
 ### Look

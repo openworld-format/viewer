@@ -760,7 +760,7 @@ export function mount(element, options = {}) {
   // markers in the middle
   function hereLabel(loc, g, C) {
     const [x, y] = CORE?.surfaceOf(drawnOn(loc)) ? g.centre : [(g.box.x0 + g.box.x1) / 2, g.box.y0 + C * 0.5];
-    return `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label here-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${esc(short(nameOf(loc), 28))}</text></g>`;
+    return `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label here-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${flag(loc.id)}${esc(short(nameOf(loc), 28))}</text></g>`;
   }
   function fitBox({ cx, cy, w, h }, a, minW = 0, minH = 0) {
     const odd = mod(Math.round(a / 90), 2) === 1;
@@ -1165,11 +1165,15 @@ export function mount(element, options = {}) {
   let FOG_SHOWN = null; // what the last plan drew: { group, key, img }, for the fade to the next
   let FOG_N = 0;
   const fogColour = () => rgbOf(getComputedStyle(ROOT).getPropertyValue("--fog"), matchMedia("(prefers-color-scheme: dark)").matches ? [46, 44, 54] : [214, 218, 222]);
+  // the ground that runs on under the fog (see roomGeometry), under every room of the plan
+  const runLayer = (list) => { const one = (items, cls) => { const d = items.map(({ g }) => g.run || "").join(""); return d ? `<g class="${cls}" pointer-events="none">${d}</g>` : ""; };
+    return one(list.filter((x) => !x.here), "runon") + one(list.filter((x) => x.here), "runon here"); };
   function fogLayer(group, geos, full, round) {
     const d = geos.map((g) => g.known || "").join("");
     const openAll = new Map();
     for (const g of geos) for (const [k, v] of g.open || []) openAll.set(k, (openAll.get(k) || "") + v);
-    if (!d && !openAll.size) return "";
+    const openD = [...openAll.values()].join("");
+    if (!d && !openD) return "";
     const rgb = fogColour(), css = `rgb(${rgb.join(" ")})`;
     if (round?.globe) {
       const r = round.sf.radius * SCENE_C, id = `owv-fog-${++FOG_N}`;
@@ -1179,17 +1183,10 @@ export function mount(element, options = {}) {
     }
     const pad = 3.2 * SCENE_C;
     const box = { x0: full.cx - full.w / 2 - pad, y0: full.cy - full.h / 2 - pad, x1: full.cx + full.w / 2 + pad, y1: full.cy + full.h / 2 + pad };
-    const cs = getComputedStyle(ROOT);
-    // the colour of a kind of ground: the world's own, else the theme's
-    // (the cells are drawn lighter than the kind's colour, over the floor: the wash is mixed with the floor and the fog to match)
-    const panel = rgbOf(cs.getPropertyValue("--panel"), [255, 253, 248]);
-    const mix = (c, p, k) => c.map((v, i) => Math.round(v * k + p[i] * (1 - k)));
-    const colour = (k) => (k ? mix(rgbOf(CORE?.kind(k)?.color ?? cs.getPropertyValue(`--g-${k}`), panel), panel, 0.55) : mix(panel, rgb, 0.4));
-    const open = [...openAll].map(([k, v]) => ({ d: v, rgb: colour(k) }));
-    const key = `${keyOf(d)}|${open.map((o) => `${o.rgb}${keyOf(o.d)}`)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
+    const key = `${keyOf(d)}|${keyOf(openD)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
     let img = FOGS.get(key);
     if (!img) {
-      img = { ...fogImage({ walled: d, open, box, cell: SCENE_C, rgb }), css, rgb };
+      img = { ...fogImage({ walled: d, open: openD, box, cell: SCENE_C, rgb }), css, rgb };
       FOGS.set(key, img);
       if (FOGS.size > 6) FOGS.delete(FOGS.keys().next().value);
     }
@@ -1848,8 +1845,16 @@ export function mount(element, options = {}) {
         if (run.edges.length > 1) leaves.push(`M${ex} ${ey}L${ex + nx * leaf} ${ey + ny * leaf}`);
       }
     }
+    // open ground, a player's plan: the ground runs on a cell further out under the fog, in the colour the cells end up with (one path
+    // for each kind, so that the strokes are one shape and add up nowhere)
+    let run = "";
+    if (openRoom) {
+      const by = new Map();
+      for (const el of floor) { const m = /^<path class="([^"]*)"( style="([^"]*)")? d="([^"]*)"\/>$/.exec(el); if (m) by.set(`${m[1]}|${m[3] || ""}`, (by.get(`${m[1]}|${m[3] || ""}`) || "") + m[4]); }
+      run = [...by].map(([k, d]) => { const [cls, style] = k.split("|"); return `<path class="${cls}"${style ? ` style="${style.replace(/fill:/g, "stroke:")}"` : ""} d="${d}"/>`; }).join("");
+    }
     return {
-      lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
+      run, lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
       // the label goes at the room's middle, or on its own cell nearest to it when that is not in it
@@ -2078,7 +2083,7 @@ export function mount(element, options = {}) {
     const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
     // hubs and groups are never visited as such: neither ticked nor faded
     const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
-    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
+    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${flag(r.id)}${esc(short(nameOf(r), 28))}</text></g>`; };
     const draw = () => {
       const { here, around, others, outside } = geo;
       const L = lightLayer(map, level), veil = (r, g) => veilOf(L, r, g);
@@ -2089,7 +2094,7 @@ export function mount(element, options = {}) {
       byId("light-trunc").hidden = !(L?.truncated || OL?.truncated); // the note shows when either plan was cut short, and goes otherwise
       const outVeil = (r, g) => veilOf(OL && !OL.round ? { at: (x, y) => OL.at(x + B.origin.x, y + B.origin.y) } : null, r, g);
       return {
-        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        body: `${globeDisc(round, "globe-back")}${PLAYER && !round?.globe ? runLayer([...outside, ...others, ...around, { g: here, here: true }]) : ""}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         <g class="here-room">${here.body}${veil(loc, here)}</g>${PLAYER ? fogLayer(`${map}|${level}`, [here, ...around, ...others, ...outside].map((a) => a.g || a), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
@@ -2156,13 +2161,13 @@ export function mount(element, options = {}) {
     const seen = (r) => !isHub(r) && !isGroup(r) && [...VISITED].some((v) => isWithin(v, r.id));
     // hubs and groups are never visited as such: neither ticked nor faded
     const seenClass = (r) => (!showSeen || isHub(r) || isGroup(r) ? "" : seen(r) ? " visited" : " unvisited");
-    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
+    const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${flag(r.id)}${esc(short(nameOf(r), 28))}</text></g>`; };
     const draw = () => {
       const { parts, others, base } = geo;
       const L = lightLayer(map, key), veil = (r, g) => veilOf(L, r, g);
       byId("light-trunc").hidden = !L?.truncated;
       return {
-        body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
+        body: `${globeDisc(round, "globe-back")}${PLAYER && !round?.globe ? runLayer([...others, ...parts, ...(base ? [{ g: base }] : [])]) : ""}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${PLAYER ? fogLayer(`${map}|${key}`, [...parts, ...others].map((a) => a.g).concat(base ? [base] : []), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
@@ -2222,7 +2227,8 @@ export function mount(element, options = {}) {
   }
 
   // the page's pins (options.pins): on each drawn place that is, or holds, the pinned location
-  const allPins = () => [...(OPT.pins || []), ...(PLAYER && PARTY ? [{ location: PARTY, label: t("The party"), party: true }] : [])];
+  const allPins = () => OPT.pins || [];
+  const flag = (id) => (PLAYER && id === PARTY ? "⚑ " : ""); // the party's place is marked in its name
   const pinsIn = (r, exact) => allPins().filter((p) => p && p.location && get(p.location) && (exact ? p.location === r.id : isWithin(p.location, r.id)));
   const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin${p.party ? " party" : ""}"${p.party ? ` aria-label="${esc(p.label)}"` : ""} data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label && !p.party ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
 
@@ -3306,7 +3312,7 @@ export function mount(element, options = {}) {
         showSeen && !isHub(n) && !isGroup(n) ? (seen ? "visited" : "unvisited") : "", n.visibility === "hidden" ? "hidden" : ""].filter(Boolean).join(" ");
       return `<g class="${cls}" data-go="${esc(n.id)}"${n.id === HERE ? "" : ` data-nb="${esc(n.id)}"`}><g data-upright data-cx="${x}" data-cy="${y}">
         <rect x="${x - NW / 2}" y="${y - NH / 2}" width="${NW}" height="${NH}" rx="8"/>
-        <text x="${x}" y="${y + 5}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${esc(short(nameOf(n), 20))}</text>
+        <text x="${x}" y="${y + 5}" text-anchor="middle">${showSeen && seen ? "✓ " : ""}${flag(n.id)}${esc(short(nameOf(n), 20))}</text>
         ${hasPlaces(n.id) && n.id !== level.id ? `<g class="down"><title>${t("Has places inside")}</title><circle cx="${x + NW / 2}" cy="${y - NH / 2}" r="11"/><text x="${x + NW / 2}" y="${y - NH / 2 + 5}" text-anchor="middle">+</text></g>` : ""}</g></g>`;
     });
     const pts = [...pos.values(), ...stubAt.values()].map(([x, y]) => [x * UX, y * UY]);

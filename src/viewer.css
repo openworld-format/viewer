@@ -730,6 +730,17 @@
   .marks > .pin.party .icon { width: 13px; height: 13px; }
   .map-svg .node.party rect { stroke: var(--accent); stroke-width: 3; }
   .map-svg .stub.unexplored { opacity: .45; }
+  /* open ground on a player's plan: the same ground, a cell further out, drawn under the cells in the colours they end up with */
+  .scene-svg .runon path { fill: none; stroke-width: 9px; stroke-linejoin: round; stroke: none; }
+  .scene-svg .runon .c-floor { stroke: color-mix(in srgb, var(--panel) 55%, var(--fog)); }
+  .scene-svg .runon.here .c-floor { stroke: color-mix(in srgb, var(--accent-soft) 55%, var(--fog)); }
+  .scene-svg .runon .c-g { stroke-opacity: .5; }
+  .scene-svg .runon .c-g-own { stroke-opacity: .55; }
+  .scene-svg .runon .c-g-grassland { stroke: var(--g-grassland); } .scene-svg .runon .c-g-farmland { stroke: var(--g-farmland); } .scene-svg .runon .c-g-heath { stroke: var(--g-heath); }
+  .scene-svg .runon .c-g-scrub { stroke: var(--g-scrub); } .scene-svg .runon .c-g-forest { stroke: var(--g-forest); } .scene-svg .runon .c-g-hills { stroke: var(--g-hills); }
+  .scene-svg .runon .c-g-mountains { stroke: var(--g-mountains); } .scene-svg .runon .c-g-marsh { stroke: var(--g-marsh); } .scene-svg .runon .c-g-desert { stroke: var(--g-desert); }
+  .scene-svg .runon .c-g-snow { stroke: var(--g-snow); } .scene-svg .runon .c-g-water { stroke: var(--g-water); } .scene-svg .runon .c-g-paved { stroke: var(--g-paved); }
+  .scene-svg .runon .c-t-shallow-water { stroke: var(--c-shallow); } .scene-svg .runon .c-t-deep-water { stroke: var(--c-deep); } .scene-svg .runon .c-t-road { stroke: var(--c-road); }
   .scene-svg .fog { pointer-events: none; }
   &.player .plan-area { background: var(--fog); } /* what shows through the soft edge of the fog is fog */
   .scene-svg .fog-in { animation: owv-fog-in .8s ease-in-out; }

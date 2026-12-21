@@ -12,6 +12,7 @@ const hash = (x, y) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 const fade = (t) => t * t * (3 - 2 * t);
+const quint = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 /** smooth value noise in [0, 1], one lattice step per unit */
 function vnoise(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = fade(x - xi), fy = fade(y - yi);
@@ -57,7 +58,7 @@ export const CLOUD_CELLS = 64;
 /** the shading of the cover at a point, from -1 to 1 (before its strength); periodic in `CLOUD_CELLS`; x and y in cells */
 function cloud(x, y) {
   const wrapNoise = (px, py, n, seed) => {
-    const gx = (px / CLOUD_CELLS) * n, gy = (py / CLOUD_CELLS) * n, xi = Math.floor(gx), yi = Math.floor(gy), fx = fade(gx - xi), fy = fade(gy - yi);
+    const gx = (px / CLOUD_CELLS) * n, gy = (py / CLOUD_CELLS) * n, xi = Math.floor(gx), yi = Math.floor(gy), fx = quint(gx - xi), fy = quint(gy - yi);
     const h = (a, b) => hash(((a % n) + n) % n + seed, ((b % n) + n) % n);
     const a = h(xi, yi), b = h(xi + 1, yi), c = h(xi, yi + 1), d = h(xi + 1, yi + 1);
     return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
@@ -65,16 +66,17 @@ function cloud(x, y) {
   return (0.6 * wrapNoise(x, y, 4, 101) + 0.4 * wrapNoise(x, y, 8, 207) - 0.5) * 2;
 }
 const STRENGTH = 0.09;
-const shaded = (rgb, k, c) => Math.max(0, Math.min(255, rgb[c] * (1 + k * STRENGTH) + (k > 0 ? 255 * k * STRENGTH * 0.4 : 0)));
+const shadedRaw = (rgb, k, c) => rgb[c] * (1 + k * STRENGTH) + (k > 0 ? 255 * k * STRENGTH * 0.4 : 0);
+const shaded = (rgb, k, c) => Math.max(0, Math.min(255, shadedRaw(rgb, k, c)));
 
 /** the tile of clouds, as a data URL: it covers `CLOUD_CELLS` cells each way */
 export function cloudTile(rgb) {
-  const n = 128, cv = document.createElement("canvas");
+  const n = 256, cv = document.createElement("canvas");
   cv.width = cv.height = n;
   const cx = cv.getContext("2d"), px = cx.createImageData(n, n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const k = cloud(((x + 0.5) / n) * CLOUD_CELLS, ((y + 0.5) / n) * CLOUD_CELLS), o = (y * n + x) * 4;
-    for (let c = 0; c < 3; c++) px.data[o + c] = shaded(rgb, k, c);
+    for (let c = 0; c < 3; c++) px.data[o + c] = Math.max(0, Math.min(255, Math.round(shadedRaw(rgb, k, c) + hash(x + 31, y + 977) - 0.5)));
     px.data[o + 3] = 255;
   }
   cx.putImageData(px, 0, 0);
@@ -93,45 +95,34 @@ const paint = (w, h, s, box, items) => {
 /**
  * The fog over a plan, as an image.
  * @param walled the cells of places with walls: SVG path text, in the plan's units. The fog begins right behind their walls
- * @param open   [{ d, rgb }] the cells of open ground, by colour. There the ground's colour runs on a little past the last cells and the
- *               fog bites irregularly into the outer cells, so that the ground itself dissolves into the fog, with no outline of hex or square
+ * @param open   the cells of open ground, in the same text. The fog begins at their outer edge and wavers by about a third of a cell,
+ *               over the ground that the plan draws a cell further out (`.runon`), so that the ground itself dissolves into the fog
  * @param box    { x0, y0, x1, y1 } the part of the plan the image covers (same units), more than a cell and a half past the cells;
  *               the plain cloudy colour beyond it joins the image's edge
  * @param cell   the size of a cell in those units
  * @param rgb    [r, g, b] the colour of the fog
  * @returns { url, x, y, width, height } the image (a PNG, as a data URL) and where it goes, in the plan's units
  */
-export function fogImage({ walled, open = [], box, cell, rgb }) {
+export function fogImage({ walled, open, box, cell, rgb }) {
   const w0 = box.x1 - box.x0, h0 = box.y1 - box.y0;
   const s = Math.min(FOG_CELL_PX / cell, FOG_MAX_PX / Math.max(w0, h0));
   const w = Math.max(2, Math.ceil(w0 * s)), h = Math.max(2, Math.ceil(h0 * s)), cellPx = cell * s, n = w * h;
-  const alphaOf = (data) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = data[i * 4 + 3] / 255; return a; };
-  const near = walled ? blur(alphaOf(paint(w, h, s, box, [{ d: walled }])), w, h, 0.14 * cellPx) : null;
-  let wide = null, gr = null, gg = null, gb = null;
-  if (open.length) {
-    const data = paint(w, h, s, box, open), K = alphaOf(data);
-    wide = blur(K, w, h, 0.45 * cellPx);
-    const chan = (c) => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = (data[i * 4 + c] / 255) * K[i]; return blur(a, w, h, 0.45 * cellPx); };
-    gr = chan(0); gg = chan(1); gb = chan(2);
-  }
+  const alphaOf = (d) => { const data = paint(w, h, s, box, [{ d }]), a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = data[i * 4 + 3] / 255; return a; };
+  const near = walled ? blur(alphaOf(walled), w, h, 0.14 * cellPx) : null;
+  const wide = open ? blur(alphaOf(open), w, h, 0.45 * cellPx) : null;
   const out = new ImageData(w, h), px = out.data;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, u = (x + 0.5) / s + box.x0, v = (y + 0.5) / s + box.y0, o = i * 4;
     const kw = near ? near[i] : 0, b = wide ? wide[i] : 0;
-    let clear = 0, ground = 0;
+    let clear = 0;
     if (kw > 0.004 || b > 0.004) {
       const rag = 0.65 * vnoise(u / (2.4 * cell), v / (2.4 * cell)) + 0.35 * vnoise(u / (1.1 * cell) + 17.3, v / (1.1 * cell) + 5.1);
       const stirred = b + (rag - 0.5) * 0.55 * Math.min(1, b * 3.5);
-      clear = Math.max(smooth(0.18, 0.6, stirred), smooth(0.15, 0.45, kw));
-      ground = smooth(0.03, 0.3, b);
+      clear = Math.max(smooth(0.06, 0.5, stirred), smooth(0.15, 0.45, kw));
     }
-    const k = cloud(u / cell, v / cell);
-    for (let c = 0; c < 3; c++) {
-      const fog = shaded(rgb, k, c);
-      const g = ground > 0 ? ([gr, gg, gb][c][i] / Math.max(b, 1e-4)) * 255 : 0;
-      px[o + c] = fog + (Math.min(255, g) - fog) * ground;
-    }
-    px[o + 3] = Math.round((1 - clear) * 255);
+    const k = cloud(u / cell, v / cell), dither = hash(x + 7919, y + 104729) - 0.5; // a little noise before rounding: no bands in the soft shading
+    for (let c = 0; c < 3; c++) px[o + c] = Math.max(0, Math.min(255, Math.round(shadedRaw(rgb, k, c) + dither)));
+    px[o + 3] = Math.max(0, Math.min(255, Math.round((1 - clear) * 255 + dither)));
   }
   const cv = document.createElement("canvas");
   cv.width = w; cv.height = h;

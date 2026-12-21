@@ -9,7 +9,9 @@ Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`)
 - **Fog of war** on the players' plans: one pre-rendered soft, irregular cover over whatever has no known cell (CSS `--fog`), faded in over the old one when a place becomes known.
 - **`onPlay({ state, here })`** option, and `party` in the state of play (the place where the party is, written in game mode); the viewer exports `playerView` and `playersSee`.
 - **Hide again**: the "visited" chip of a place is a button that unmarks it. A journey stopped or ended in game mode marks the places it passed as visited. "Back to the party" shows on the DM's screen when it is elsewhere.
-- Not yet: the "Players see this" boxes (`sharing`).
+- **"Players see this"** (`sharing: true` or `viewer.setSharing(true)`): a box on each npc, mob, loot, document, clue, trap, fixture and service shows what core's `playersSee` says for the present state; ticking writes `<id>:shown`, and the flag is removed when the rules would say the same anyway. Things that are `dm-only` have no box. Turning sharing on turns game mode on and sets `party`.
+- A trip ("Go there", "Arrive" or a stop) marks the places it passed as visited, in game mode.
+- Mounting into an element that holds a viewer replaces it.
 
 ## 0.17.0 — 2026-12-21
 
