@@ -3404,6 +3404,7 @@ export function mount(element, options = {}) {
   }
 
   // reads a world into the viewer's indexes and the lists around the plan; the state of play and the place shown are the caller's
+  let JUMP_SHARED = new Set(); // the names more than one place has
   function setWorld(given) {
     // where a place is on its map: two whole numbers, or it is not placed (they go into the drawing as they are)
     const placed = (o) => Number.isInteger(o.origin?.x) && Number.isInteger(o.origin?.y);
@@ -3420,8 +3421,17 @@ export function mount(element, options = {}) {
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template && !(PLAYER && o.unknown === true));
     if (!STAY) {
       byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
-      byId("jump-list").innerHTML = locs
-        .map((l) => `<option value="${esc(partLabel(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
+      // each place can be chosen: a name shared by several places is offered with what contains it ("Cellar (The Inn)"), then with its
+      // whole path, then with its id, until each is its own; the plain shared name is not offered, so it never picks one of them
+      const names = locs.map((l) => ({ l, path: ancestors(l.id).map(nameOf), value: partLabel(l) }));
+      const shared = (list) => { const n = new Map(); for (const x of list) n.set(x.value, (n.get(x.value) || 0) + 1); return (x) => n.get(x.value) > 1; };
+      for (const how of [(x) => `${partLabel(x.l)} (${x.path.at(-1) ?? ""})`, (x) => `${partLabel(x.l)} (${x.path.join(" › ")})`, (x) => `${partLabel(x.l)} (${x.path.join(" › ")} · ${x.l.id})`]) {
+        const dup = shared(names);
+        for (const x of names) if (dup(x)) x.value = how(x);
+      }
+      JUMP_SHARED = new Set(locs.map(partLabel).filter((v, i, all) => all.indexOf(v) !== all.lastIndexOf(v)));
+      byId("jump-list").innerHTML = names
+        .map((x) => `<option value="${esc(x.value)}" data-id="${esc(x.l.id)}">${esc(x.path.join(" › "))}</option>`).join("");
     }
     // the place to open, unless the address names one. A world whose top place is only a shell
     // (access: passages) with an entry opens there: no one is ever in the shell itself (§7.2).
@@ -3565,7 +3575,9 @@ export function mount(element, options = {}) {
     }
     if (ev.target.id === "jump") {
       const opt = [...byId("jump-list").options].find((o) => o.value === ev.target.value);
-      if (opt) { go(opt.dataset.id); ev.target.value = ""; ev.target.blur(); }
+      if (opt) { ev.target.title = ""; go(opt.dataset.id); ev.target.value = ""; ev.target.blur(); }
+      // a name several places share goes nowhere on its own: the list offers each with what contains it
+      else ev.target.title = JUMP_SHARED.has(ev.target.value) ? t("Several places have this name: choose one from the list.") : "";
       return;
     }
     const file = ev.target.closest("[data-file]");
