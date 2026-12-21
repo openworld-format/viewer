@@ -642,7 +642,7 @@
   .enc-text { margin: 4px 0; }
   .enc-stop { padding: 3px 10px; font-size: 12px; }
   .creature-card { text-align: left; }
-  .travel-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .travel-actions { display: flex; gap: 8px; margin-top: 10px; position: sticky; bottom: -12px; padding: 8px 0 12px; background: var(--panel); }
   .travel-actions .btn[disabled] { opacity: .45; cursor: default; }
   .scene-svg .route-line { pointer-events: none; }
   .scene-svg .route-line path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -678,6 +678,10 @@
     .stage.planned .plan-area { order: -2; flex: none; }
     .stage.planned .levels { order: -1; }
     .travel-btn { right: 10px; }
+    /* while the panel is open the plan stays in sight, above it, whatever the panel's length: the line and its numbers */
+    &.travelling .stage.planned .plan-area { position: sticky; top: 0; z-index: 30; height: 42vh; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .travel-enc { max-height: 34vh; }
+    .travel-journey #travel-summary { scroll-margin-top: 44vh; }
     .travel { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* the legend after the levels, in the page, rather than over them */
     .stage.planned .legend { position: static; order: -1; align-self: flex-start; margin: 8px 10px 0; }

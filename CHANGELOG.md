@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0 — unreleased
+
+Follows OpenWorld Format 0.15. Needs openworld-core 0.10.0 (`encounterRolls`, `rollTable`, `travelTable`; the cells of a route have `cost` and `days`): with core 0.9.0 everything works as in 0.16, without encounters.
+
+- **Random encounters on the way** (SPEC §13.11). When places on a trip have encounter tables with `travel`, the panel says under the distance and time how many rolls the trip brings and their odds ("2 encounter rolls, 1 in 6 each"; "always" for a table without a chance; "No encounter roll on this trip"). With at least one roll the main button is "Set out": it rolls everything, and the panel gives the outcome ("3 rolls, 1 encounter") and the encounters in order (number, time, place, table, the entry's text, its creatures as a link that opens their card without moving the party). The same numbers stand on the line, on flat maps, cylinders and globes. "Arrive" goes to the destination; "Stop here" on an encounter goes to its place, and later encounters never happened. Closing, Escape, or changing destination, map, level or traveller drops the journey and keeps nothing. When core reports more than 1,000 rolls, only the first 1,000 are shown, and the panel says so.
+- **The clock is kept in the state of play.** What remains of the progress to the next roll (`leftover`, 0 to 1) is kept with the other marks, in what `onChange` gives, and reset with "Reset the whole game". "Go there" on a trip with no roll keeps it too. In `sequence` tables, the entries that happened (up to the stop, or all on arrival) tick the box `<id>:seq:<i>` of the card; two rolls of one journey never give the same entry.
+- **New option `random`** of `mount`: `() => number in [0, 1)`, the dice of a journey. Default: `crypto.getRandomValues`. Give your own to get the same rolls every time.
+- **The encounter table's card says its `travel`** in words next to `when`: "Every 4 hours of travel, 1 in 6".
+- **On a phone** the plan stays in sight above the panel while it is open, and the list of encounters scrolls inside the panel.
+
 ## 0.16.0 — 2026-12-21
 
 Follows OpenWorld Format 0.14. Needs openworld-core 0.9.0 (`routeMaps`, and the row shift of each cell): with an older core the feature does not appear.
