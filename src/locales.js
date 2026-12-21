@@ -128,6 +128,17 @@ const fr = {
   "Every hour of travel": "Toutes les heures de voyage", "Every {0} hours of travel": "Toutes les {0} heures de voyage",
   "1 encounter roll": "1 jet de rencontre", "{0} encounter rolls": "{0} jets de rencontre", "{0}: {1} × {2}": "{0} : {1} × {2}",
   "No encounter roll on this trip": "Aucun jet de rencontre sur ce trajet", "Only the first {0} rolls are shown.": "Seuls les {0} premiers jets sont montrés.",
+  // light on a plan (SPEC §13.12)
+  Light: "Lumière", "Light: shading, time of day, what the party carries": "Lumière : ombrage, heure, ce que porte le groupe", "Shade the plan by how lit it is": "Assombrir le plan selon la lumière",
+  "Time of day": "Moment de la journée", Day: "Jour", Night: "Nuit", "The party carries": "Le groupe porte", nothing: "rien", "a candle": "une bougie", "a torch": "une torche",
+  "a lamp": "une lampe", "a lantern": "une lanterne", "own distances": "des portées au choix", "Bright to": "Vive jusqu’à", "Dim to": "Faible jusqu’à", "Unit of the distances": "Unité des distances",
+  Darkvision: "Vision dans le noir", "Sees to (0: none)": "Voit jusqu’à (0 : aucune)",
+  "This plan has too many lights to spread them all: some are left out.": "Ce plan a trop de lumières pour toutes les étendre : certaines sont laissées de côté.",
+  lit: "allumé", "put out": "éteint", "always lit": "toujours allumé", "never lit": "jamais allumé", light: "lumière",
+  "bright to {0}, dim to {1}": "vive jusqu’à {0}, faible jusqu’à {1}", "bright to {0}": "vive jusqu’à {0}", "dim to {0}": "faible jusqu’à {0}",
+  Daylight: "Lumière du jour", "Dark: it is night": "Sombre : c’est la nuit", Bright: "Lumineux", Dim: "Pénombre", Dark: "Sombre", "lit by {0}": "éclairé par {0}",
+  candlelight: "la lueur d’une bougie", torchlight: "la lueur d’une torche", lamplight: "la lueur d’une lampe", "lantern light": "la lueur d’une lanterne", "its own light": "sa propre lumière",
+  "The party sees by {0}: bright to {1}, dim to {2}.": "Le groupe voit à {0} : lumière vive jusqu’à {1}, faible jusqu’à {2}.", "Those with darkvision see to {0}.": "Ceux qui voient dans le noir voient jusqu’à {0}.",
   "Set out": "Se mettre en route", Arrive: "Arriver", "Stop here": "S’arrêter ici", "after {0}": "après {0}",
   "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
 };

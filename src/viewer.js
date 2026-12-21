@@ -14,6 +14,7 @@ import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
 import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
   MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
+import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, veilSvg } from "./light.js";
 
 const DMShape = globalThis.DMShape;
 
@@ -60,6 +61,7 @@ export const ICONS = {
   "lift-up": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 17V8"/><path d="m8.5 11 3.5-3.5 3.5 3.5"/>',
   "lift-down": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v9"/><path d="m8.5 13 3.5 3.5 3.5-3.5"/>',
   "trapdoor-up": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 18v-6"/><path d="m9.5 14.5 2.5-2.5 2.5 2.5"/>',
+  lamp: '<path d="M12 3c2.2 3.2 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.3 2.2-4.5.2 1.8.9 2.6 1.8 3 .4-2.6.2-4.5 1-7.5z"/>',
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
   recentre: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/>',
@@ -199,6 +201,23 @@ function template(opts) {
     <div id="plan" class="plan-area"></div>
     <nav id="levels" class="levels" aria-label="${t("Levels")}" hidden></nav>
     <aside id="detail" class="detail" aria-live="polite" aria-label="${t("Card")}"></aside>
+    <button id="light-btn" class="light-btn" type="button" hidden aria-expanded="false" aria-controls="light" title="${t("Light: shading, time of day, what the party carries")}">${icon("lamp")}<span>${t("Light")}</span></button>
+    <section id="light" class="light" aria-label="${t("Light")}" hidden>
+      <div class="travel-head"><h2>${t("Light")}</h2><button class="travel-x" type="button" data-light-close aria-label="${t("Close")}" title="${t("Close ( Esc )")}">×</button></div>
+      <label class="travel-check"><input id="light-shade" type="checkbox"> ${t("Shade the plan by how lit it is")}</label>
+      <label class="travel-field"><span>${t("Time of day")}</span><select id="light-day"><option value="day">${t("Day")}</option><option value="night">${t("Night")}</option></select></label>
+      <fieldset class="travel-who"><legend>${t("The party carries")}</legend>
+        <select id="light-carry" aria-label="${t("The party carries")}">${Object.keys(CARRIED).map((k) => `<option value="${k}">${t({ none: "nothing", candle: "a candle", torch: "a torch", lamp: "a lamp", lantern: "a lantern", own: "own distances" }[k])}</option>`).join("")}</select>
+        <div class="travel-row" id="light-own" hidden><label for="light-bright">${t("Bright to")}</label><input id="light-bright" type="number" min="0" step="any" inputmode="decimal"></div>
+        <div class="travel-row" id="light-own2" hidden><label for="light-dim">${t("Dim to")}</label><input id="light-dim" type="number" min="0" step="any" inputmode="decimal">
+          <select id="light-unit" aria-label="${t("Unit of the distances")}">${LIGHT_UNITS.map((u) => `<option value="${u}">${u}</option>`).join("")}</select></div>
+      </fieldset>
+      <fieldset class="travel-who"><legend>${t("Darkvision")}</legend>
+        <div class="travel-row"><label for="light-vision">${t("Sees to (0: none)")}</label><input id="light-vision" type="number" min="0" step="any" inputmode="decimal">
+          <select id="light-vunit" aria-label="${t("Unit of the distances")}">${LIGHT_UNITS.map((u) => `<option value="${u}">${u}</option>`).join("")}</select></div>
+      </fieldset>
+      <p id="light-trunc" class="travel-note" hidden>${t("This plan has too many lights to spread them all: some are left out.")}</p>
+    </section>
     <button id="travel-btn" class="travel-btn" type="button" hidden aria-expanded="false" aria-controls="travel" title="${t("Travel to a place and see how far and how long it is")}">${icon("route")}<span>${t("Travel to…")}</span></button>
     <section id="travel" class="travel" aria-label="${t("Travel to…")}" hidden>
       <div class="travel-head"><h2>${t("Travel to…")}</h2><button class="travel-x" type="button" data-travel-close aria-label="${t("Close")}" title="${t("Close ( Esc )")}">×</button></div>
@@ -573,6 +592,7 @@ export function mount(element, options = {}) {
     // what is left of the progress to the next random encounter of a journey (SPEC §13.11): 0 ≤ leftover < 1, kept when above 0
     p.leftover = cleanLeftover(p.leftover);
     if (!p.leftover) delete p.leftover;
+    if (p.night !== true) delete p.night; // it is day, unless the game says it is night (the light control)
     return p;
   };
   let PLAY = freshPlay();
@@ -603,14 +623,16 @@ export function mount(element, options = {}) {
     if (needsCheck(o)) out.push({ key: `${o.id}:found`, label: t(o.type === "trap" ? "spotted" : "found") });
     if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]) });
     if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: t("disarmed") });
+    const src = sourceOf(o);
+    if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), lit: o });
     return out;
   }
   // dealt with: nothing left to do about it
   // a clue inside a document counts as seen once the players have the document (§10.10)
   const inGivenDocument = (o) => o.type === "clue" && get(o.parent)?.type === "document" && flagged(`${o.parent}:done`);
   const isDone = (o) => flagged(`${o.id}:done`) || (o.type === "trap" && flagged(`${o.id}:disarmed`)) || inGivenDocument(o);
-  const flagBoxes = (list) => (list.length ? `<span class="flags">${list.map((f) =>
-    `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${flagged(f.key) ? " checked" : ""}>${esc(f.label)}</label>`).join("")}</span>` : "");
+  const flagBoxes = (list) => (list.length ? `<span class="flags">${list.map((f) => (f.words ? `<span class="flag flag-words">${esc(f.words)}</span>`
+    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : flagged(f.key)) ? " checked" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
   const sideKey = (p, end) => `${p.id}:${end}:found`;
 
   // ---------- passages: openings, doors, hidden sides (SPEC.md §8.9, §9.4) ----------
@@ -741,6 +763,7 @@ export function mount(element, options = {}) {
         parts.push(`<ul>${(o.items || []).map((i) =>
           `<li>${esc(i.quantity || 1)} × ${esc(i.name)}${i.rarity ? ` <span class="chip">${esc(RARITIES[i.rarity] || i.rarity)}</span>` : ""}${i.value ? ` <span class="kv">${esc(i.value)}</span>` : ""}${i.notes ? `<div class="item-note">${inline(i.notes)}</div>` : ""}</li>`).join("")}${coins ? `<li>${esc(coins)}</li>` : ""}</ul>`);
         parts.push(kv("container", esc(o.container)));
+        parts.push(sourceCard(o));
         break;
       }
       case "clue":
@@ -762,6 +785,7 @@ export function mount(element, options = {}) {
         break;
       case "fixture":
         parts.push(md(o.interactions));
+        parts.push(sourceCard(o));
         break;
       case "event":
         parts.push(kv("when", esc(o.trigger)), md(o.effect));
@@ -1085,6 +1109,125 @@ export function mount(element, options = {}) {
     .map(({ r, g }) => `<g class="nb${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${label(r, g)}</g>`).join("");
   const globeBox = (sf) => { const r = sf.radius * SCENE_C; return { x0: -r, y0: -r, x1: r, y1: r }; };
   const globeDisc = (rd, cls) => (rd?.globe ? `<circle class="${cls}" r="${rd.sf.radius * SCENE_C}"/>` : "");
+
+  // ---------- light on a plan (SPEC §7.8, §10.11, §13.12, openworld-core 0.10) ----------
+  // The plan is shaded where the world says it is dim or dark (a place's `light`, the sources that burn); the party's settings
+  // (shading, what it carries, darkvision) belong to this browser like the traveller's; day or night is the game's (PLAY.night).
+  let HAS_LIGHT = null; // whether the world says anything about light: a place with a `light`, or a source
+  const worldHasLight = () => {
+    if (HAS_LIGHT === null) HAS_LIGHT = !!W && canLight(CORE) && [...W.byId.values()].some((o) => (o.type === "location" ? !!CORE.lightOf(o.id) : !!CORE.lightSource(o.id)));
+    return HAS_LIGHT;
+  };
+  const lightKept = () => !OPT.onChange && OPT.storageKey !== false;
+  function readLight() {
+    if (!lightKept()) return cleanLight(null);
+    try { return cleanLight(JSON.parse(localStorage.getItem(LIGHT_STORAGE_KEY) || "null")); } catch { return cleanLight(null); }
+  }
+  let LITE = readLight();
+  function keepLight() {
+    if (lightKept()) try { localStorage.setItem(LIGHT_STORAGE_KEY, JSON.stringify(LITE)); } catch { /* not saved, still works */ }
+  }
+  const sourceOf = (o) => (o && (o.type === "fixture" || o.type === "loot") && W && canLight(CORE) ? CORE.lightSource(o.id) : null);
+  // whether a source burns now: `<id>:lit` if the game says, else its `lit`; a fixed one goes by `lit` alone; loot taken gives none
+  function isLit(o) {
+    const src = sourceOf(o);
+    if (!src || (o.type === "loot" && flagged(`${o.id}:done`))) return false;
+    return src.fixed || !(`${o.id}:lit` in PLAY.flags) ? src.lit : !!PLAY.flags[`${o.id}:lit`];
+  }
+  const sourceTip = (o) => (sourceOf(o) ? ` — ${t(isLit(o) ? "lit" : "put out")}` : "");
+  const reachText = (n, unit) => `${n.toLocaleString(ROOT.lang, { maximumFractionDigits: 1 })} ${unit}`;
+  // the card of a source: how far it lights
+  function sourceCard(o) {
+    const src = sourceOf(o);
+    if (!src) return "";
+    const words = src.bright > 0 ? (src.dim > src.bright ? t("bright to {0}, dim to {1}", reachText(src.bright, src.unit), reachText(src.dim, src.unit)) : t("bright to {0}", reachText(src.bright, src.unit)))
+      : t("dim to {0}", reachText(src.dim, src.unit));
+    return `<div class="kv">${t("light")}${t(":")} <b>${esc(words)}</b></div>`;
+  }
+  // the shading of a plan: the level of light of each cell where it is dim or dark; null when nothing is shaded
+  function lightLayer(map, level) {
+    if (!LITE.shade || !worldHasLight()) return null;
+    const day = PLAY.night !== true;
+    if (PROJ?.map === map) return { round: true, day }; // round maps: the levels of the places alone
+    const res = CORE.lightOnMap(map, levelKey(map, level), { day, flags: PLAY.flags });
+    if (!res) return null;
+    byId("light-trunc").hidden = !res.truncated;
+    const at = new Map();
+    for (const c of res.cells) if (c.light === "dim" || c.light === "dark") at.set(`${c.x},${c.y}`, c.light);
+    return { at: (x, y) => at.get(`${x},${y}`) };
+  }
+  function veilOf(L, r, g) {
+    if (!L) return "";
+    if (!L.round) return veilSvg(g.lightCells, L.at);
+    const own = CORE.lightOf(r.id), lv = own === "daylight" ? (L.day ? "bright" : "dark") : own;
+    return (lv === "dim" || lv === "dark") && g.lightD ? `<g class="light-veil" aria-hidden="true"><path class="veil-${lv}" d="${g.lightD}"/></g>` : "";
+  }
+  // how lit the place where the party is, in words: its own light, what lights it, and what the party sees by
+  function placeLight() {
+    const loc = HERE && get(HERE);
+    if (!loc || !worldHasLight()) return "";
+    const day = PLAY.night !== true, own = CORE.lightOf(HERE), RANKS = { dark: 0, dim: 1, bright: 2 };
+    let level = null;
+    const by = [];
+    const map = loc.shape || loc.origin ? drawnOn(loc) : null;
+    const res = map && !CORE.surfaceOf(map) ? CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: PLAY.flags }) : null;
+    if (res) {
+      const mine = res.cells.filter((c) => c.light && (c.id === HERE || isWithin(c.id, HERE)));
+      for (const c of mine) if (level === null || RANKS[c.light] > RANKS[level]) level = c.light;
+      // what lights the place: the sources that stand in it, and those that are near and whose going out makes it darker
+      // (a fixed one cannot be put out in the test, so only its place counts)
+      if (level && own !== "bright" && !(own === "daylight" && day)) {
+        const score = (r) => r.cells.reduce((n, c) => n + (c.light && (c.id === HERE || isWithin(c.id, HERE)) ? 1 + RANKS[c.light] : 0), 0);
+        const size = gridOf(map)?.size ?? 1, hex = !!shapeOf(loc)?.hex, at = (c) => [c.x, c.y * (hex ? 0.866 : 1)], base = score(res);
+        const near = res.sources.map((src) => ({ src, d: Math.min(...src.cells.flatMap((a) => mine.map((c) => Math.hypot(at(a)[0] - at(c)[0], at(a)[1] - at(c)[1]) * size))) }))
+          .filter(({ src, d }) => d <= src.dim + size * 0.6).sort((p, q) => p.d - q.d).slice(0, 5);
+        for (const { src } of near) {
+          const o = get(src.id), inside = locationOf(src.id) === HERE || isWithin(locationOf(src.id), HERE);
+          const without = inside || sourceOf(o)?.fixed ? null : CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: { ...PLAY.flags, [`${src.id}:lit`]: false } });
+          if (inside || (without && score(without) < base)) by.push(short(nameOf(o), 40));
+        }
+      }
+    }
+    return lightWords({ own, level, by, day, carry: LITE.carry, vision: LITE.vision }, t, ROOT.lang);
+  }
+  function updateLight() {
+    const known = !!HERE && worldHasLight(), btn = byId("light-btn");
+    btn.hidden = !known;
+    if (!known && !byId("light").hidden) closeLight();
+    const el = byId("light-note");
+    if (el) el.textContent = placeLight();
+  }
+  function openLight() {
+    byId("light-shade").checked = LITE.shade;
+    byId("light-day").value = PLAY.night === true ? "night" : "day";
+    byId("light-carry").value = LITE.carry.kind;
+    byId("light-bright").value = LITE.carry.bright;
+    byId("light-dim").value = LITE.carry.dim;
+    byId("light-unit").value = LITE.carry.unit;
+    byId("light-vision").value = LITE.vision ? LITE.vision.size : 0;
+    byId("light-vunit").value = LITE.vision?.unit ?? LITE.carry.unit;
+    byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
+    byId("light").hidden = false;
+    byId("light-btn").setAttribute("aria-expanded", "true");
+    byId("light-shade").focus({ preventScroll: true });
+  }
+  function closeLight() {
+    const inside = byId("light").contains(document.activeElement);
+    byId("light").hidden = true;
+    byId("light-btn").setAttribute("aria-expanded", "false");
+    if (inside) byId("light-btn").focus({ preventScroll: true });
+  }
+  // the control as it stands: the party's settings are kept in this browser, day or night in the game
+  function readLightForm() {
+    const num = (id, d) => { const v = Number(byId(id).value); return byId(id).value !== "" && Number.isFinite(v) && v >= 0 ? v : d; };
+    const size = num("light-vision", 0), night = byId("light-day").value === "night";
+    LITE = cleanLight({ shade: byId("light-shade").checked, carry: { kind: byId("light-carry").value, bright: num("light-bright", 20), dim: num("light-dim", 40), unit: byId("light-unit").value },
+      vision: size > 0 ? { size, unit: byId("light-vunit").value } : null });
+    byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
+    keepLight();
+    if (night !== (PLAY.night === true)) { if (night) PLAY.night = true; else delete PLAY.night; savePlay(); }
+    redrawPlans();
+  }
 
   // ---------- travelling on a hex map (SPEC §13.10, openworld-core 0.9) ----------
   // "Travel to…": the quickest way from the place the party is in to another place of the same map,
@@ -1488,7 +1631,7 @@ export function mount(element, options = {}) {
       const [best] = [...n].sort((p, q) => q[1] - p[1]);
       return best && best[1] * 2 >= plain ? best[0] : null;
     };
-    const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [];
+    const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [], lightCells = [];
     const closedDoors = [], leaves = [], secrets = [];
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
@@ -1506,7 +1649,7 @@ export function mount(element, options = {}) {
       const d = `M${pts.map((q) => q.join(" ")).join("L")}Z`;
       if (g === "#") { solid.push(d); continue; }
       if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
-      if (round) floorD += d; else floor.push(`<path class="c-floor" d="${d}"/>`);
+      if (round) floorD += d; else { floor.push(`<path class="c-floor" d="${d}"/>`); lightCells.push([x + o.x, y + o.y, d]); }
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
       // a cell of another kind than its location's ground is drawn as that kind alone
       if (ground && (!look || look === "road" || look === "difficult")) paint(ground, d, true);
@@ -1551,6 +1694,7 @@ export function mount(element, options = {}) {
       }
     }
     return {
+      lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
       // the label goes at the room's middle, or on its own cell nearest to it when that is not in it
@@ -1782,11 +1926,12 @@ export function mount(element, options = {}) {
     const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
     const draw = () => {
       const { here, around, others, outside } = geo;
+      const L = lightLayer(map, level), veil = (r, g) => veilOf(L, r, g);
       return {
-        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
+        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        <g class="here-room">${here.body}${veil(loc, here)}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
         ${isPart(loc) || here.hidden ? "" : hereLabel(loc, here, C)}
         ${groupLabelSvg([...around, { r: loc, g: here }].filter((x) => !x.g.hidden))}`,
         marks: `${outside.map(({ r, g }) => siteMark(r, g)).join("")}${around.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${here.hidden ? "" : sceneMarks(loc, here) + pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside].filter((x) => !x.g.hidden))}`,
@@ -1853,10 +1998,11 @@ export function mount(element, options = {}) {
     const label = (r, g) => { const [x, y] = g.centre; return g.hidden ? "" : `<g data-upright data-cx="${x}" data-cy="${y}"><text class="nb-label" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle">${showSeen && seen(r) ? "✓ " : ""}${esc(short(nameOf(r), 28))}</text></g>`; };
     const draw = () => {
       const { parts, others, base } = geo;
+      const L = lightLayer(map, key), veil = (r, g) => veilOf(L, r, g);
       return {
-        body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}</g>` : ""}
+        body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
         marks: `${parts.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts.filter((x) => !x.g.hidden))}`,
       };
@@ -1910,6 +2056,7 @@ export function mount(element, options = {}) {
     if (SCENE.kind === "plan" && ROOT.querySelector("#plan .scene-svg")) renderScene(get(SCENE.loc));
     else if (SCENE.kind === "inside") renderInside(get(SCENE.loc), placedInside(get(SCENE.loc)));
     else if (SCENE.kind === "graph") renderGraph(get(SCENE.loc));
+    if (HERE) updateLight(); // the light changes with a door, a lamp, the time of day
   }
 
   // the page's pins (options.pins): on each drawn place that is, or holds, the pinned location
@@ -1946,9 +2093,9 @@ export function mount(element, options = {}) {
       const o = get(geo.legend[g]);
       if (!o || o.type === "passage") continue;
       const check = needsCheck(o) ? checkOf(o) : null;
-      const tip = `${TYPE_LABELS[o.type]}: ${nameOf(o)}${needsCheck(o) ? ` — ${t("to be discovered")}${check ? ` (${typeof check === "string" ? check : t("{0} DC {1}", check.skill, check.dc)})` : ""}` : ""}`;
+      const tip = `${TYPE_LABELS[o.type]}: ${nameOf(o)}${sourceTip(o)}${needsCheck(o) ? ` — ${t("to be discovered")}${check ? ` (${typeof check === "string" ? check : t("{0} DC {1}", check.skill, check.dc)})` : ""}` : ""}`;
       for (const [x, y] of pts) {
-        out.push(`<button class="mk t-${esc(o.type)}${needsCheck(o) ? " check" : ""}${flagged(`${o.id}:found`) ? " found" : ""}${isDone(o) ? " done" : ""}" data-ax="${x}" data-ay="${y}" data-mark="obj:${esc(o.id)}" data-mk-id="${esc(o.id)}" data-tip="${esc(markTip(o, needsCheck(o) ? check : undefined))}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
+        out.push(`<button class="mk t-${esc(o.type)}${needsCheck(o) ? " check" : ""}${flagged(`${o.id}:found`) ? " found" : ""}${isDone(o) ? " done" : ""}${sourceOf(o) ? (isLit(o) ? " src-lit" : " src-out") : ""}" data-ax="${x}" data-ay="${y}" data-mark="obj:${esc(o.id)}" data-mk-id="${esc(o.id)}" data-tip="${esc(markTip(o, needsCheck(o) ? check : undefined))}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
       }
     }
     const drawnNext = new Set(neighbours(loc).map((r) => r.id));
@@ -2543,7 +2690,7 @@ export function mount(element, options = {}) {
     const G = isPart(loc) && !loc.description ? namedGroup(loc) : null;
     const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
       + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
-    const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2>
+    const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2><p id="light-note" class="light-note" aria-live="polite"></p>
       ${tags || conds || loc.visibility || VISITED.has(locId) ? `<div class="chips">${VISITED.has(locId) ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
       ${md(loc.description || G?.description)}
       ${G?.notes ? `<div class="notes">${md(G.notes)}</div>` : ""}
@@ -2601,6 +2748,7 @@ export function mount(element, options = {}) {
     // with the travel panel open on a map the party's place is not drawn on, the plan area keeps showing that map
     if (!(TRAVEL?.borrowed && renderTravelMap())) renderPlan(loc);
     updateTravelButton();
+    updateLight();
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -2969,6 +3117,7 @@ export function mount(element, options = {}) {
     if (!w.root) { CORE = before; throw new Error(t("No root location (a location without a parent).")); }
     W = w;
     BYID = null;
+    HAS_LIGHT = null;
     WHERE.clear();
     loadPlay();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
@@ -2992,6 +3141,8 @@ export function mount(element, options = {}) {
   });
   on(ROOT, "click", (ev) => {
     if (ev.target.closest("[data-travel-close]")) return closeTravel();
+    if (ev.target.closest("[data-light-close]")) return closeLight();
+    if (ev.target.closest("#light-btn")) return byId("light").hidden ? openLight() : closeLight();
     if (ev.target.closest("[data-travel-go]")) return goTravel();
     const stop = ev.target.closest("[data-travel-stop]");
     if (stop) return finishJourney(Number(stop.dataset.travelStop));
@@ -3059,7 +3210,11 @@ export function mount(element, options = {}) {
     else if (ev.target.id === "travel-map") useEntry(entryFor(TRAVEL.entries, ev.target.value));
     else if (ev.target.matches("#travel-unit, #travel-swim")) refreshTravel(false);
   });
-  on(document, "keydown", (ev) => { if (ev.key === "Escape" && TRAVEL && !ROOT.querySelector("dialog[open]")) closeTravel(); });
+  on(document, "keydown", (ev) => {
+    if (ev.key !== "Escape" || ROOT.querySelector("dialog[open]")) return;
+    if (TRAVEL) closeTravel(); else if (!byId("light").hidden) closeLight();
+  });
+  on(ROOT, "change", (ev) => { if (ev.target.id?.startsWith("light-") && ev.target.closest("#light")) readLightForm(); });
   handMoves();
   on(ROOT, "pointermove", showTip);
   on(ROOT, "pointerleave", showTip);
@@ -3104,13 +3259,15 @@ export function mount(element, options = {}) {
     }
     const box = ev.target.closest("[data-flag]");
     if (!box) return;
-    if (box.checked) PLAY.flags[box.dataset.flag] = true; else delete PLAY.flags[box.dataset.flag];
+    // a source put out is recorded as `false`: it replaces the `lit` the world starts it with (Appendix A)
+    if (/:lit$/.test(box.dataset.flag)) PLAY.flags[box.dataset.flag] = box.checked;
+    else if (box.checked) PLAY.flags[box.dataset.flag] = true; else delete PLAY.flags[box.dataset.flag];
     // the same flag can show twice (an item's head and its card)
     ROOT.querySelectorAll(`[data-flag="${CSS.escape(box.dataset.flag)}"]`).forEach((b) => (b.checked = box.checked));
     savePlay();
     refreshFlags();
     // finding a hidden side, or the event that reveals it, changes how its passage is drawn
-    if (/:(a|b):found$|:done$/.test(box.dataset.flag)) redrawPlans();
+    if (/:(a|b):found$|:done$|:lit$/.test(box.dataset.flag)) redrawPlans();
   });
   on(document, "keydown", (ev) => {
     if (!W || ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
