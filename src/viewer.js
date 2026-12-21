@@ -656,7 +656,7 @@ export function mount(element, options = {}) {
   let SHARING = false, SEE = null;
   // what the players will see once they are in the place shown (`assume`), so that a room can be prepared before the party arrives:
   // { things, blocked }, `blocked` being what no box can show (inside something not found yet)
-  const seeNow = (flags = PLAY.flags) => playersSeeOf(world, { ...snapshot(), flags }, { here: partyId(), assume: HERE ? [HERE] : [] });
+  const seeNow = (flags = PLAY.flags) => playersSeeOf(world, { ...snapshot(), flags }, { here: partyId(), assume: HERE && !isHub(get(HERE)) && !isGroup(get(HERE)) ? [HERE] : [] });
   const playersSee = (id) => (SEE ??= seeNow()).things.has(id);
   const seeBlocked = (id) => !!(SEE ??= seeNow()).blocked?.has(id);
   const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
@@ -671,8 +671,11 @@ export function mount(element, options = {}) {
     const src = sourceOf(o);
     // "Players see this": what core's playersSee says for the present state; `dm-only` things can never go out and have no box
     // (a thing that no box can show says why; a flag stored earlier always has its box, so it can be taken back)
+    const holder = get(o.parent);
     if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") {
-      if (!seeBlocked(o.id) || `${o.id}:shown` in PLAY.flags) out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
+      if (holder?.type === "location" && (isHub(holder) || isGroup(holder))) out.push({ words: t("Players never see what is noted on a place that holds others.") });
+      else if (o.type === "mob" && flagged(`${o.id}:done`) && !(`${o.id}:shown` in PLAY.flags)) out.push({ words: t("Defeated: the players see nothing of it.") });
+      else if (!seeBlocked(o.id) || `${o.id}:shown` in PLAY.flags) out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
       else out.push({ words: t("The players cannot see this yet: it is inside something they have not found.") });
     }
     if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), lit: o });
@@ -3530,7 +3533,8 @@ export function mount(element, options = {}) {
       PLAY.game = ev.target.checked;
       savePlay();
       // sharing: game mode back on with the DM elsewhere takes the view to the party, not the party to the DM
-      if (SHARING && PLAY.game && partyId()) return quietGo(partyId());
+      // (with no party, only a walk makes the place shown the party's)
+      if (SHARING && PLAY.game) return partyId() ? quietGo(partyId()) : quiet(() => route());
       return route();
     }
     if (ev.target.id === "jump") {
