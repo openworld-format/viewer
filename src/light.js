@@ -36,8 +36,6 @@ export function carriedLight(carry, t) {
   return { name: { candle: t("candlelight"), torch: t("torchlight"), lamp: t("lamplight"), lantern: t("lantern light") }[carry.kind], bright: tidy(toUnit(b, "ft", carry.unit)), dim: tidy(toUnit(d, "ft", carry.unit)), unit: carry.unit };
 }
 
-const RANK = { dark: 0, dim: 1, bright: 2 };
-
 /**
  * How lit the place where the party is, in words. `own`: the light of the place ("bright", "dim", "dark", "daylight", or null
  * when it says none), `level`: how lit its cells are at best, `by`: the names of the sources that light it, `day`: whether it is day.

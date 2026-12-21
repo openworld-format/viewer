@@ -632,7 +632,7 @@ export function mount(element, options = {}) {
   const inGivenDocument = (o) => o.type === "clue" && get(o.parent)?.type === "document" && flagged(`${o.parent}:done`);
   const isDone = (o) => flagged(`${o.id}:done`) || (o.type === "trap" && flagged(`${o.id}:disarmed`)) || inGivenDocument(o);
   const flagBoxes = (list) => (list.length ? `<span class="flags">${list.map((f) => (f.words ? `<span class="flag flag-words">${esc(f.words)}</span>`
-    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : flagged(f.key)) ? " checked" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
+    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : flagged(f.key)) ? " checked" : ""}${f.lit && f.lit.type === "loot" && flagged(`${f.lit.id}:done`) ? " disabled" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
   const sideKey = (p, end) => `${p.id}:${end}:found`;
 
   // ---------- passages: openings, doors, hidden sides (SPEC.md §8.9, §9.4) ----------
@@ -666,6 +666,7 @@ export function mount(element, options = {}) {
     ROOT.querySelectorAll("[data-flag]").forEach((b) => {
       const k = b.dataset.flag;
       b.checked = /:lit$/.test(k) ? isLit(get(k.slice(0, -4))) : flagged(k);
+      if (/:lit$/.test(k)) { const o = get(k.slice(0, -4)); b.disabled = o?.type === "loot" && flagged(`${o.id}:done`); } // a loot taken gives no light: the box is dead
     });
     ROOT.querySelectorAll("ol.seq").forEach(markNext);
     refreshFlags();
@@ -1134,6 +1135,7 @@ export function mount(element, options = {}) {
     try { return cleanLight(JSON.parse(localStorage.getItem(LIGHT_STORAGE_KEY) || "null")); } catch { return cleanLight(null); }
   }
   let LITE = readLight();
+  let VUNIT = null; // the unit chosen for darkvision while its distance is 0 (nothing kept then)
   function keepLight() {
     if (lightKept()) try { localStorage.setItem(LIGHT_STORAGE_KEY, JSON.stringify(LITE)); } catch { /* not saved, still works */ }
   }
@@ -1156,15 +1158,14 @@ export function mount(element, options = {}) {
   }
   // the shading of a plan: the level of light of each cell where it is dim or dark; null when nothing is shaded
   function lightLayer(map, level) {
-    if (!LITE.shade || !worldHasLight()) { byId("light-trunc").hidden = true; return null; }
+    if (!LITE.shade || !worldHasLight()) return null;
     const day = PLAY.night !== true;
     if (PROJ?.map === map) return { round: true, day }; // round maps: the levels of the places alone
     const res = CORE.lightOnMap(map, levelKey(map, level), { day, flags: PLAY.flags });
     if (!res) return null;
-    byId("light-trunc").hidden = !res.truncated;
     const at = new Map();
     for (const c of res.cells) if (c.light === "dim" || c.light === "dark") at.set(`${c.x},${c.y}`, c.light);
-    return { at: (x, y) => at.get(`${x},${y}`) };
+    return { at: (x, y) => at.get(`${x},${y}`), truncated: !!res.truncated };
   }
   function veilOf(L, r, g) {
     if (!L) return "";
@@ -1229,7 +1230,7 @@ export function mount(element, options = {}) {
     byId("light-dim").value = LITE.carry.dim;
     byId("light-unit").value = LITE.carry.unit;
     byId("light-vision").value = LITE.vision ? LITE.vision.size : 0;
-    byId("light-vunit").value = LITE.vision?.unit ?? LITE.carry.unit;
+    byId("light-vunit").value = LITE.vision?.unit ?? VUNIT ?? LITE.carry.unit;
     byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
   }
   function openLight() {
@@ -1249,6 +1250,7 @@ export function mount(element, options = {}) {
   // the control as it stands: the party's settings are kept in this browser, day or night in the game
   function readLightForm(field) {
     const num = (id, d) => { const v = Number(byId(id).value); return byId(id).value !== "" && Number.isFinite(v) && v >= 0 ? v : d; };
+    if (field === "light-vunit") VUNIT = byId("light-vunit").value;
     const size = num("light-vision", 0), night = byId("light-day").value === "night";
     LITE = cleanLight({ shade: byId("light-shade").checked, carry: { kind: byId("light-carry").value, bright: num("light-bright", 20), dim: num("light-dim", 40), unit: byId("light-unit").value },
       vision: size > 0 ? { size, unit: byId("light-vunit").value } : null });
@@ -1274,7 +1276,12 @@ export function mount(element, options = {}) {
   // what a trip changes in the state of play (the clock, the entries used), kept only when the party really moves: set before
   // `arrive`, which may ask "Which way?", run by `render` when the party is in its new place, dropped by a cancel or by closing
   let COMMIT = null; // { apply, moving }: `moving` once the trip's own move has been made (tripGo); any other change of place drops it
-  const tripGo = (id, focus) => { if (COMMIT) COMMIT.moving = true; go(id, focus); };
+  // the trip's own move; where it goes nowhere (the place it resolves to is where the party is) the trip is kept at once
+  const tripGo = (id, focus) => {
+    if (COMMIT && id === HERE) { const c = COMMIT; COMMIT = null; c.apply(); afterFlags(); return closeTravel(); }
+    if (COMMIT) COMMIT.moving = true;
+    go(id, focus);
+  };
   // a question asked on the way ("Which way?", an obstacle) is dropped, and the trip with it
   function dropQuestion() {
     COMMIT = null; PENDING = null; WAYS = [];
@@ -1467,7 +1474,7 @@ export function mount(element, options = {}) {
   }
   // ---------- encounters on the way (SPEC §10.8 `travel`, §13.11, openworld-core 0.10) ----------
   // The rolls a trip makes are known before it starts; "Set out" makes them (with the dice of options.random, else the
-  // browser's), and the panel and the line show the encounters. "Arrive" and "Stop here" keep what happened in the state
+  // browser's), and the panel and the line show the encounters. "Arrive" and "Stop" keep what happened in the state
   // of play: the leftover of the clock, and the entries of a sequence that were used. Closing keeps nothing.
   const planOf = (route) => {
     if (!canRoll(CORE)) return null;
@@ -1533,9 +1540,11 @@ export function mount(element, options = {}) {
     return marksSvg(marks, ends);
   }
   // the party goes, and what happened is kept in the state of play once it has moved; `index`: the encounter it stops at, or -1 to arrive
+  let TRIP_END = -1e9; // when a trip last ended (performance.now)
   function finishJourney(index) {
     const J = JOURNEY, T = TRAVEL;
     if (!J || !T || !T.to) return;
+    TRIP_END = performance.now();
     const upTo = index < 0 ? J.results.length - 1 : index;
     const leftover = index < 0 ? cleanLeftover(J.leftover) : 0; // stopping: the clock has just rolled
     const apply = () => {
@@ -1606,6 +1615,7 @@ export function mount(element, options = {}) {
     if (JOURNEY) return performance.now() - JOURNEY.at < 500 ? undefined : finishJourney(-1); // a double click on "Set out" is not "Arrive"
     if (TRAVEL.plan?.rolls.length) return setOut();
     const left = TRAVEL.plan ? cleanLeftover(TRAVEL.plan.leftover) : null;
+    TRIP_END = performance.now();
     if (left !== null) COMMIT = { apply: () => setLeftover(left), moving: false };
     arrive(TRAVEL.to);
   }
@@ -1971,8 +1981,11 @@ export function mount(element, options = {}) {
     const draw = () => {
       const { here, around, others, outside } = geo;
       const L = lightLayer(map, level), veil = (r, g) => veilOf(L, r, g);
+      let OL = null;
       // the surroundings of a building lie on its parent's map, in the building's frame: they are shaded by the light of that map
-      const B = outside.length ? get(loc.parent) : null, OL = B ? lightLayer(mapIdOf(B), B.level ?? null) : null;
+      const B = outside.length ? get(loc.parent) : null;
+      if (B) OL = lightLayer(mapIdOf(B), B.level ?? null);
+      byId("light-trunc").hidden = !(L?.truncated || OL?.truncated); // the note shows when either plan was cut short, and goes otherwise
       const outVeil = (r, g) => veilOf(OL && !OL.round ? { at: (x, y) => OL.at(x + B.origin.x, y + B.origin.y) } : null, r, g);
       return {
         body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
@@ -2046,6 +2059,7 @@ export function mount(element, options = {}) {
     const draw = () => {
       const { parts, others, base } = geo;
       const L = lightLayer(map, key), veil = (r, g) => veilOf(L, r, g);
+      byId("light-trunc").hidden = !L?.truncated;
       return {
         body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
@@ -2702,7 +2716,8 @@ export function mount(element, options = {}) {
       dropQuestion();
       if (trip) trip();
       dropTravel();
-    } // the party moved away: the line goes
+    } else if (COMMIT?.moving) COMMIT = null; // a trip's move that went nowhere never stays armed
+    // the party moved away: the line goes
     HERE = locId;
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
@@ -2918,7 +2933,7 @@ export function mount(element, options = {}) {
     const pass = (flags) => {
       for (const f of flags) PLAY.flags[f] = true;
       if (isDoor(p) && !isOpen(p)) PLAY.flags[openKey(p)] = true; // a closed door opens on passing
-      savePlay();
+      if (!COMMIT) savePlay(); // on a trip, the trip saves all once, after the move
       tripGo(toId, focusId);
     };
     const list = obstacles(p, end);
@@ -3190,6 +3205,8 @@ export function mount(element, options = {}) {
     redrawPlans();
   });
   on(ROOT, "click", (ev) => {
+    // the second click of a double click on "Arrive" or "Stop" lands on the plan under the panel that just closed: not a move
+    if (performance.now() - TRIP_END < 600 && ev.target.closest("#plan")) return;
     if (ev.target.closest("[data-travel-close]")) return closeTravel();
     if (ev.target.closest("#handout[open] .creature-card [data-go]")) byId("handout").close(); // a link in a creature's card leaves the card
     if (ev.target.closest("[data-light-close]")) return closeLight();
