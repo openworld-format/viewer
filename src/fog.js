@@ -35,12 +35,12 @@ function blurAxis(src, dst, w, h, r, columns) {
     }
   }
 }
-/** three box blurs each way: close to a Gaussian of the given deviation (in pixels) */
+/** two box blurs each way: close to a Gaussian of the given deviation (in pixels) */
 function blur(a, w, h, sigma) {
-  const r = Math.max(1, Math.round((Math.sqrt(4 * sigma * sigma + 1) - 1) / 2));
+  const r = Math.max(1, Math.round((Math.sqrt(6 * sigma * sigma + 1) - 1) / 2));
   let b = new Float32Array(a.length);
   a = Float32Array.from(a);
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 2; pass++) {
     blurAxis(a, b, w, h, r, false);
     blurAxis(b, a, w, h, r, true);
   }
@@ -48,9 +48,9 @@ function blur(a, w, h, sigma) {
 }
 
 /** the largest side of the bitmap, in pixels: enough for a soft edge, small enough to be made in a few tens of milliseconds */
-export const FOG_MAX_PX = 640;
+export const FOG_MAX_PX = 480;
 /** pixels of the bitmap for one cell, at most */
-export const FOG_CELL_PX = 10;
+export const FOG_CELL_PX = 8;
 /** the clouds repeat every this many cells, in both directions, with no seam: one tile (`cloudTile`) laid over the whole plan, and the same
  *  shading inside the mask image, so that the cover is even everywhere and nothing shows where the image ends */
 export const CLOUD_CELLS = 64;

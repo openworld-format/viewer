@@ -305,6 +305,7 @@ function template(opts) {
 // ---------- mount ----------
 
 let CURRENT = null; // the viewer on the page
+const MOUNTED = new WeakMap(); // element -> the viewer in it
 
 /**
  * Shows a world in `element`.
@@ -337,6 +338,7 @@ export function mount(element, options = {}) {
   const world = typeof OPT.world === "string" ? JSON.parse(OPT.world) : OPT.world;
   if (!world || !Array.isArray(world.objects)) throw new Error(t("This file is not a valid OpenWorld Format file."));
 
+  MOUNTED.get(ROOT)?.destroy(); // the same element mounted again: the viewer in it goes first (a player's screen is not the page's one viewer)
   ROOT.classList.add("owv", "owm");
   ROOT.classList.toggle("player", PLAYER);
   ROOT.lang = t("en");
@@ -3593,9 +3595,11 @@ export function mount(element, options = {}) {
       ROOT.classList.remove("owv", "player", "dragging", "lighting", "travelling");
       delete ROOT.dataset.view;
       if (CURRENT === api) CURRENT = null;
+      if (MOUNTED.get(ROOT) === api) MOUNTED.delete(ROOT);
     },
   };
   notifyPlay();
+  MOUNTED.set(ROOT, api);
   if (!PLAYER) CURRENT = api;
   return api;
 
