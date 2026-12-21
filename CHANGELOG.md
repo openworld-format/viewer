@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.18.0 — unreleased
+## 0.18.0 — 2026-12-21
 
 Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`, the boxes "Players see this"); with 0.10 they are absent.
 
