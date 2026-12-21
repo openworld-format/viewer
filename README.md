@@ -126,7 +126,7 @@ v.update({ world, state, here });                              // later, in plac
   Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
 - Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.
-- `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, as core's `playersSee` says; ticking writes `<id>:shown`. It turns game mode on and sets `party`.
+- `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, as core's `playersSee` says; ticking writes `<id>:shown`. Turning sharing on turns game mode on; it never moves the party: with a `party` the view goes there and nothing is marked, and only without one does the place shown become the party's. With `sharing: true` at mount (a share resumed) game mode stays as saved, and in game mode the page opens on the party's place whatever the address says. Opening the page, `setState`, a reset and ticking game mode back on while sharing mark nothing and never move the party; only the DM going somewhere in game mode does. A reset also clears `party`.
 - The DM can hide a visited place again (the "visited" chip is a button; not the place where the party is, in game mode).
 
 ### Look

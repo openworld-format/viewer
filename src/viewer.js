@@ -635,14 +635,22 @@ export function mount(element, options = {}) {
   // onPlay({ state, here }): after mounting and after every change of the state or of the party's place; it does not take the storage away from the viewer
   function notifyPlay(state = snapshot()) {
     if (!OPT.onPlay || PLAYER) return;
-    try { OPT.onPlay({ state, here: state.party ?? null }); } catch (err) { console.error(err); }
+    try { OPT.onPlay({ state, here: partyId() }); } catch (err) { console.error(err); }
   }
-  const partyOf = () => (PLAYER ? PARTY : PLAY.party ?? null);
+  const partyOf = () => (PLAYER ? PARTY : partyId());
+  // the party's place in the state of play, when it is a place of this world
+  const partyId = () => (PLAY.party && get(PLAY.party)?.type === "location" ? PLAY.party : null);
+  // A move that is not the DM walking there (opening the page, replacing the state, a reset, switching sharing on) marks nothing as
+  // visited and never moves the party: what the players see changes only when the DM goes somewhere in game mode.
+  let PASSIVE = false;
+  const quiet = (fn) => { PASSIVE = true; try { return fn(); } finally { PASSIVE = false; } };
+  // goes to a place without marking it, keeping the address in line (replaceState gives no hashchange)
+  const quietGo = (id) => { try { history.replaceState(null, "", `#${encodeURIComponent(id)}`); } catch { /* no history here */ } quiet(() => view(id)); };
 
   const flagged = (key) => !!PLAY.flags[key];
   // sharing with the players (OPT.sharing, setSharing): a box on each thing says whether they see it, as core's playersSee says for the state as it is
   let SHARING = false, SEE = null;
-  const seeNow = (flags = PLAY.flags) => { const st = { ...snapshot(), flags }; return playersSeeOf(world, st, { here: PLAY.party ?? HERE }).things; };
+  const seeNow = (flags = PLAY.flags) => { const st = { ...snapshot(), flags }; return playersSeeOf(world, st, { here: partyId() }).things; };
   const playersSee = (id) => (SEE ??= seeNow()).has(id);
   const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
   // needs a check to be noticed: hidden, or a trap with a way to spot it
@@ -2823,7 +2831,7 @@ export function mount(element, options = {}) {
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
     // in game mode the party goes where the DM goes: its place is kept in the state of play (`party`)
-    if (PLAY.game && !isHub(loc) && !isGroup(loc) && (!VISITED.has(locId) || PLAY.party !== locId)) { VISITED.add(locId); PLAY.party = locId; savePlay(); }
+    if (PLAY.game && !PASSIVE && !isHub(loc) && !isGroup(loc) && (!VISITED.has(locId) || PLAY.party !== locId)) { VISITED.add(locId); PLAY.party = locId; savePlay(); }
     byId("breadcrumb").innerHTML = [...ancestors(locId), loc]
       .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(partLabel(a))}</b>` : goLink(a.id)))
       .join('<span class="sep">›</span>');
@@ -3362,6 +3370,9 @@ export function mount(element, options = {}) {
     if (PLAYER) { PARTY = shownPlace(OPT.here); return view(PARTY); }
     const start = OPT.start || (isHub(W.root) && W.root.entry ? entryOf(W.root.id) : null);
     if (start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(start)}`);
+    // a share resumed (sharing: true): game mode stays as it was saved. In game mode the page opens on the party's place, whatever the
+    // address says; either way nothing is marked and the party does not move
+    if (SHARING) { const p = PLAY.game ? partyId() : null; return p ? quietGo(p) : quiet(() => route()); }
     route();
   }
 
@@ -3420,11 +3431,12 @@ export function mount(element, options = {}) {
       rs.closest("details").open = false;
       if (!confirm(t(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?"))) return;
       VISITED.clear();
+      delete PLAY.party; // the players know nothing now: not the place the party was in either
       if (all) { PLAY.flags = {}; delete PLAY.leftover; delete PLAY.night; dropQuestion(); if (!byId("light").hidden) syncLightForm(); }
       savePlay();
       redrawPlans();
       if (TRAVEL) refreshTravel(false); // the clock and the entries used have changed
-      return route();
+      return SHARING ? quiet(() => route()) : route();
     }
     const mk = ev.target.closest(".mk[data-mark]");
     if (mk) return openItem(mk.dataset.mark, true);
@@ -3483,6 +3495,8 @@ export function mount(element, options = {}) {
     if (ev.target.id === "game") {
       PLAY.game = ev.target.checked;
       savePlay();
+      // sharing: game mode back on with the DM elsewhere takes the view to the party, not the party to the DM
+      if (SHARING && PLAY.game && partyId()) return quietGo(partyId());
       return route();
     }
     if (ev.target.id === "jump") {
@@ -3545,17 +3559,23 @@ export function mount(element, options = {}) {
     });
   }
 
+  // Turning sharing on turns game mode on. If the party has a place the view goes there and nothing is marked; only without any party
+  // does the place shown become the party's. It never takes the party to where the DM happens to be looking.
   function setSharing(on) {
     on = !!on && typeof playersSeeOf === "function" && !PLAYER;
     if (on === SHARING) return;
     SHARING = on;
     SEE = null;
-    if (on) { PLAY.game = true; byId("game").checked = true; if (HERE) PLAY.party = HERE; savePlay(); }
     byId("share-note").hidden = !on;
-    if (HERE) route();
+    if (!on) return void (HERE && quiet(() => view(HERE)));
+    PLAY.game = true;
+    byId("game").checked = true;
+    const p = partyId();
+    if (p) { quietGo(p); savePlay(); } else if (HERE) { view(HERE); savePlay(); }
   }
+  SHARING = !!OPT.sharing && typeof playersSeeOf === "function" && !PLAYER;
+  byId("share-note").hidden = !SHARING;
   loadWorld(world);
-  if (OPT.sharing) setSharing(true);
 
   const api = {
     /** the world's own block (title, system, version…) */
@@ -3574,7 +3594,7 @@ export function mount(element, options = {}) {
       redrawPlans();
       if (TRAVEL) refreshTravel(false);
       if (!byId("light").hidden) syncLightForm();
-      route();
+      if (SHARING) quiet(() => route()); else route();
     },
     /** a player's screen: replaces the world, the state and the party's place in place, without a remount (see the README) */
     update(next) {
