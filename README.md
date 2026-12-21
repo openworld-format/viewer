@@ -89,8 +89,8 @@ One viewer per page: mounting again replaces the previous one.
   },
   game: true,                                     // game mode: places shown are marked visited, doors open as the party
                                                   // goes through, and a locked door, a hidden side or a trap asks first
-  rot: 0                                          // the DM's turn of the view, in quarter turns
-  leftover: 0.5                                    // from 0.17: what remains of the clock to the next random encounter of a journey (0 to 1; absent when 0)
+  rot: 0,                                         // the DM's turn of the view, in quarter turns
+  leftover: 0.5                                  // from 0.17: what remains of the clock to the next random encounter of a journey (0 to 1; absent when 0)
 }
 ```
 
