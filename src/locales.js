@@ -113,7 +113,7 @@ const fr = {
   "Go there": "Y aller", "From {0}. Choose a place, or click one on the map.": "Depuis {0}. Choisis un lieu, ou clique-en un sur la carte.",
   "Passing: {0}": "En passant par : {0}",
   "The pace must be more than 0.": "L’allure doit être supérieure à 0.", "Slow ground must be 1 or more.": "Le terrain lent doit valoir 1 ou plus.",
-  "about 1 minute": "environ 1 minute", "about {0} minutes": "environ {0} minutes", "about 1 hour": "environ 1 heure", "about {0} hours": "environ {0} heures",
+  "about 1 minute": "environ 1 minute", "about {0} minutes": "environ {0} minutes", "about 1 hour": "environ 1 heure", "about {0}½ hours": "environ {0} h 30", "On the map of:": "Sur la carte de :", "about {0} hours": "environ {0} heures",
   "1 day": "1 jour", "{0} days": "{0} jours", "1 cell": "1 case", "{0} cells": "{0} cases",
   "There is no way on foot between these places. Turn on “Can cross deep water” and there is one.": "Il n’y a pas de chemin à pied entre ces lieux. Avec « Peut traverser l’eau profonde », il y en a un.",
   "There is no way between these places: impassable ground or a wall is in the way.": "Il n’y a pas de chemin entre ces lieux : un terrain infranchissable ou un mur barre la route.",

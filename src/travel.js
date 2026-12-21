@@ -11,7 +11,7 @@ export const STORAGE_KEY = "openworld-viewer:traveller";
 export const DEFAULT_TRAVELLER = Object.freeze({ pace: Object.freeze({ size: 24, unit: "mi" }), slow: 2, swim: false });
 
 /** whether the core that is installed can measure a route (openworld-core 0.9) */
-export const canMeasure = (core) => typeof core?.routePlaces === "function" && typeof core?.routeResult === "function";
+export const canMeasure = (core) => ["routePlaces", "routeResult", "routeMaps"].every((f) => typeof core?.[f] === "function");
 
 /** whether a pace as typed is right: a number above 0 */
 export const validPace = (size) => typeof size === "number" && Number.isFinite(size) && size > 0;
@@ -38,7 +38,7 @@ export function distanceText({ size, unit }, lang) {
 
 /**
  * how long a route takes, in the viewer's words. Under a day it is told in hours of travel (a day is
- * HOURS_A_DAY of them): "about 4 hours", and minutes under an hour; from a day, in days, with one
+ * HOURS_A_DAY of them): "about 4 hours" (to the half hour), and minutes under an hour; from a day, in days, with one
  * decimal under 10 and none from 10.
  */
 export function timeText(days, t, lang) {
@@ -46,8 +46,10 @@ export function timeText(days, t, lang) {
   if (days < 1) {
     const minutes = Math.max(1, Math.round(hours * 60));
     if (minutes < 60) return minutes === 1 ? t("about 1 minute") : t("about {0} minutes", minutes);
-    const h = Math.max(1, Math.round(hours));
-    return h === 1 ? t("about 1 hour") : t("about {0} hours", h);
+    // from an hour, to the half hour: "about 3½ hours", in French "environ 3 h 30"
+    const half = Math.max(1, Math.round(hours * 2) / 2), whole = Math.floor(half);
+    if (half !== whole) return t("about {0}½ hours", whole);
+    return whole === 1 ? t("about 1 hour") : t("about {0} hours", whole);
   }
   const d = days < 10 ? Math.round(days * 10) / 10 : Math.round(days);
   return d === 1 ? t("1 day") : t("{0} days", number(d, lang, 1));
@@ -89,14 +91,31 @@ export function placesPassed(route, nameOf) {
 
 // ---------- the line ----------
 
-const GRID = DMShape.grid(true);
+const GRID = DMShape.grid(true, () => false), SHIFTED = DMShape.grid(true, () => true);
 const round2 = (n) => Math.round(n * 100) / 100;
 
 /** the line of a route on a flat map, in plan units of `C` per cell: the same shape as a round map's
  *  (round.js): [{ pts: [[[x, y], …]], start, end, main }] */
 export function flatLine(cells, C) {
-  const pts = cells.map(([X, Y]) => { const [x, y] = GRID.centre(X, Y); return [x * C, y * C]; });
+  // a cell says whether its row is drawn shifted half a cell right: a map whose first row is marked draws its even rows so
+  const pts = cells.map(([X, Y, shifted]) => { const [x, y] = (shifted ? SHIFTED : GRID).centre(X, Y); return [x * C, y * C]; });
   return [{ pts: [pts], start: pts[0], end: pts[pts.length - 1], main: true }];
+}
+
+/** a label for each of some places, all different: the name, then where it lies (the names of what it is in,
+ *  the nearest first as many as it takes), then a number. items: [{ label, where: [names, from the top] }] */
+export function uniqueLabels(items) {
+  const base = items.map((i) => i.label), depth = Math.max(0, ...items.map((i) => i.where.length));
+  const clash = (list) => list.map((l, i) => list.indexOf(l) !== list.lastIndexOf(l) || list.indexOf(l) !== i);
+  const named = (k) => items.map((it, i) => (clash(base)[i] && it.where.length ? `${it.label} (${it.where.slice(-k).join(" › ")})` : it.label));
+  let out = base;
+  for (let k = 1; k <= depth && out.some((_, i) => out.indexOf(out[i]) !== out.lastIndexOf(out[i])); k++) out = named(k);
+  const seen = new Map();
+  return out.map((l) => {
+    const n = (seen.get(l) ?? 0) + 1;
+    seen.set(l, n);
+    return n === 1 ? l : `${l} (${n})`;
+  });
 }
 
 /** the points of a line, the copies in sight of it all together */

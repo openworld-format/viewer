@@ -605,7 +605,9 @@
   .travel-head h2 { margin: 0; font-size: 15px; }
   .travel-x { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 17px/1 system-ui, sans-serif; cursor: pointer; }
   .travel-x:hover { border-color: var(--accent); color: var(--accent); }
-  .travel-field { display: grid; gap: 3px; }
+  .travel-field { display: grid; gap: 3px; margin-top: 6px; }
+  .travel-field[hidden] { display: none; }
+  .travel-field select { padding: 5px 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
   .travel-field > span, .travel-who legend { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--quiet); }
   #travel-to { width: 100%; font-size: 14px; }
   .travel-who { margin: 10px 0 0; padding: 0; border: 0; display: grid; gap: 6px; }

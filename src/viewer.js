@@ -12,7 +12,7 @@ import { readWorld } from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
-import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, HOURS_A_DAY } from "./travel.js";
+import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY } from "./travel.js";
 
 const DMShape = globalThis.DMShape;
 
@@ -201,6 +201,7 @@ function template(opts) {
     <button id="travel-btn" class="travel-btn" type="button" hidden aria-expanded="false" aria-controls="travel" title="${t("Travel to a place and see how far and how long it is")}">${icon("route")}<span>${t("Travel to…")}</span></button>
     <section id="travel" class="travel" aria-label="${t("Travel to…")}" hidden>
       <div class="travel-head"><h2>${t("Travel to…")}</h2><button class="travel-x" type="button" data-travel-close aria-label="${t("Close")}" title="${t("Close ( Esc )")}">×</button></div>
+      <label class="travel-field" id="travel-map-row" hidden><span>${t("On the map of:")}</span><select id="travel-map"></select></label>
       <label class="travel-field"><span>${t("Destination")}</span>
         <input id="travel-to" list="travel-list" placeholder="${t("Find a place…")}" autocomplete="off"></label>
       <datalist id="travel-list"></datalist>
@@ -1081,7 +1082,10 @@ export function mount(element, options = {}) {
   // "Travel to…": the quickest way from the place the party is in to another place of the same map,
   // drawn as a line and measured. The pace is the traveller's, not the world's (the format has no
   // field for it): the viewer keeps it in this browser, for every world.
-  let TRAVEL = null; // the panel while open: { map, level, from, places: [{ id, label }], to }
+  // TRAVEL, while the panel is open: { entries (core's routeMaps), map, level, from, places: [{ id, label, where }], to,
+  //   native (what the party's own plan draws), borrowed (the plan area shows the route's map instead),
+  //   saved (the view to put back), levelView }
+  let TRAVEL = null;
   let ROUTE = null; // the route drawn, as openworld-core gives it
   // kept as the play state is: not when the page keeps that itself (onChange), nor with storageKey: false
   const travelKept = () => !OPT.onChange && OPT.storageKey !== false;
@@ -1093,55 +1097,42 @@ export function mount(element, options = {}) {
   function keepTraveller() {
     if (travelKept()) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(TRAV)); } catch { /* not saved, still works */ }
   }
-  const isRouted = (map, level) => !!ROUTE && ROUTE.map === map && (ROUTE.level ?? null) === (level ?? null);
+  // the level of a map as core says it: a map that declares one level has it, for the places on it that name none
+  const levelKey = (map, level) => { const ls = get(map)?.levels; return level ?? (Array.isArray(ls) && ls.length === 1 ? ls[0].key : null); };
+  const isRouted = (map, level) => !!ROUTE && ROUTE.map === map && levelKey(map, ROUTE.level) === levelKey(map, level);
   // the line, in the drawing about to be made (PROJ is the one of a round map), as SVG; nothing when no route is on this map
   const routeSvg = (map, level) => (isRouted(map, level) ? lineSvg(routeLine(PROJ?.map === map ? PROJ : null)) : "");
-  const routeLine = (proj) => { const cells = ROUTE.cells.map((c) => [c.x, c.y]); return proj ? proj.line(cells) : flatLine(cells, SCENE_C); };
+  const routeCells = () => ROUTE.cells.map((c) => [c.x, c.y, c.shifted]);
+  const routeLine = (proj) => (proj ? proj.line(routeCells()) : flatLine(routeCells(), SCENE_C));
 
-  // where the party can travel from, and on which map: the nearest map, from the place it is in up,
-  // that is a hex map with some other place on it. A room in a village on the vale travels from the village.
-  function travelOrigin() {
-    if (!HERE || !W || !canMeasure(CORE)) return null;
-    for (let X = get(HERE); X; X = X.parent ? get(X.parent) : null) {
-      if (X.type !== "location" || isGroup(X)) continue;
-      const found = [];
-      if (X.shape) found.push({ map: X.id, level: undefined, from: X.id });
-      if (X.origin && X.parent) found.push({ map: mapIdOf(X), level: X.level ?? null, from: X.id });
-      for (const c of found) {
-        const M = c.map && get(c.map);
-        if (!M || !(CORE.surfaceOf(c.map) || gridHex(c.map))) continue;
-        const here = placedKids(c.map).filter((o) => c.level === undefined || (o.level ?? null) === c.level).length + (M.shape ? 1 : 0);
-        if (here >= 2) return c;
-      }
-    }
-    return null;
-  }
+  // the maps the party can travel from where it is, nearest first (core: one entry for each level of a hex map)
+  const travelEntries = () => (HERE && W && canMeasure(CORE) ? CORE.routeMaps(HERE) : []);
   function updateTravelButton() {
-    const from = travelOrigin();
-    byId("travel-btn").hidden = !from;
-    if (!from && TRAVEL) dropTravel();
+    const any = travelEntries().length > 0;
+    byId("travel-btn").hidden = !any;
+    if (!any && TRAVEL) dropTravel();
   }
-  // the places that can be a destination, named as the viewer names them elsewhere
-  function travelPlaces(from) {
-    return CORE.routePlaces(from.map, from.level, TRAV)
-      .filter((p) => p.id !== from.from && get(p.id) && !(p.group && isWithin(HERE, p.id)))
-      .map((p) => ({ id: p.id, label: partLabel(get(p.id)) }))
+  // the entry a map opens on: the level the plan area shows, when it is that map's own, else the first
+  function entryFor(entries, map) {
+    const of = entries.filter((e) => e.map === map), shown = SCENE.kind === "inside" && SCENE.loc === map && levelsOf(map) ? LEVEL_VIEW.inside.get(map) ?? startLevel(map) : null;
+    return of.find((e) => e.level === shown) || of[0];
+  }
+  // the places that can be a destination, each with a text of its own: the name, and where it lies when names are alike
+  function travelPlaces(entry) {
+    const list = CORE.routePlaces(entry.map, entry.level, TRAV).filter((p) => p.id !== entry.place && get(p.id) && !(p.group && isWithin(HERE, p.id)));
+    const labels = uniqueLabels(list.map((p) => ({ label: partLabel(get(p.id)), where: ancestors(p.id).map(nameOf) })));
+    return list.map((p, i) => ({ id: p.id, label: labels[i], where: ancestors(p.id).map(nameOf).join(" › ") }))
       .sort((a, b) => a.label.localeCompare(b.label, ROOT.lang));
   }
+  const snapshotView = () => ({ zoom: SCENE.zoom, zoom0: SCENE.zoom0, pan: [...SCENE.pan], home: SCENE.home, angle: SCENE.angle, map: SCENE.round?.map ?? null,
+    centre: SCENE.round ? { ...SCENE.round.centre } : null });
   function openTravel() {
-    const from = travelOrigin();
-    if (!from) return;
-    TRAVEL = { ...from, places: travelPlaces(from), to: null, borrowed: false, saved: null };
-    // the plan area shows the route's map when the place the party is in is on another (a room in a village):
-    // the party does not move, and closing puts the room's plan back with the view it had
-    if (needsTravelMap()) {
-      TRAVEL.saved = { zoom: SCENE.zoom, zoom0: SCENE.zoom0, pan: [...SCENE.pan], home: SCENE.home, angle: SCENE.angle, map: SCENE.round?.map ?? null, centre: SCENE.round ? { ...SCENE.round.centre } : null };
-      TRAVEL.borrowed = renderTravelMap();
-    }
-    byId("travel-list").innerHTML = TRAVEL.places
-      .map((p) => `<option value="${esc(p.label)}" data-id="${esc(p.id)}">${esc(ancestors(p.id).map(nameOf).join(" › "))}</option>`).join("");
-    const to = byId("travel-to");
-    to.value = "";
+    const entries = travelEntries();
+    if (!entries.length) return;
+    TRAVEL = { entries, native: SCENE.drawn ? { ...SCENE.drawn } : null, borrowed: false, saved: null, levelView: new Map(LEVEL_VIEW.inside), to: null };
+    const maps = [...new Set(entries.map((e) => e.map))];
+    byId("travel-map").innerHTML = maps.map((m) => `<option value="${esc(m)}">${esc(nameOf(get(m)))}</option>`).join("");
+    byId("travel-map-row").hidden = maps.length < 2;
     byId("travel-pace").value = TRAV.pace.size;
     byId("travel-unit").value = TRAV.pace.unit;
     byId("travel-slow").value = TRAV.slow;
@@ -1149,34 +1140,42 @@ export function mount(element, options = {}) {
     byId("travel").hidden = false;
     byId("travel-btn").setAttribute("aria-expanded", "true");
     ROOT.classList.add("travelling");
-    refreshTravel(false);
-    to.focus({ preventScroll: true });
+    useEntry(entryFor(entries, maps[0]));
+    byId("travel-to").focus({ preventScroll: true });
   }
-  // the panel and the line go: closed, or the party moved away
-  function dropTravel() {
-    TRAVEL = null;
+  // the map, level and place the panel measures from; nothing chosen yet
+  function useEntry(entry) {
+    Object.assign(TRAVEL, { map: entry.map, level: entry.level, from: entry.place, to: null, places: travelPlaces(entry) });
+    byId("travel-map").value = entry.map;
+    byId("travel-list").innerHTML = TRAVEL.places.map((p) => `<option value="${esc(p.label)}">${esc(p.where)}</option>`).join("");
+    byId("travel-to").value = "";
     ROUTE = null;
-    ROOT.classList.remove("travelling");
-    const panel = byId("travel");
-    if (panel) panel.hidden = true;
-    byId("travel-btn")?.setAttribute("aria-expanded", "false");
+    showTravelMap();
+    refreshTravel(false);
   }
-  function closeTravel() {
-    if (!TRAVEL) return;
-    const had = !!ROUTE, inside = byId("travel").contains(document.activeElement), { borrowed, saved } = TRAVEL;
-    dropTravel();
-    if (borrowed) restoreRoom(saved); else if (had) redrawPlans();
-    if (inside) byId("travel-btn").focus({ preventScroll: true });
+  // the plan area shows the route's map: the party's own plan when that is on it, else the map itself
+  // (the party does not move)
+  function showTravelMap() {
+    if (needsTravelMap()) {
+      if (!TRAVEL.borrowed) TRAVEL.saved = snapshotView();
+      TRAVEL.borrowed = renderTravelMap();
+    } else if (TRAVEL.borrowed) {
+      TRAVEL.borrowed = false;
+      restoreRoom(TRAVEL.saved);
+    } else if (SCENE.kind === "inside" && SCENE.loc === TRAVEL.map && levelsOf(TRAVEL.map)) {
+      LEVEL_VIEW.inside.set(TRAVEL.map, TRAVEL.level);
+      redrawPlans();
+    }
   }
   const needsTravelMap = () => {
-    const d = SCENE.drawn;
-    return !(d && d.map === TRAVEL.map && (TRAVEL.level === undefined || (d.level ?? null) === TRAVEL.level));
+    const d = TRAVEL.native;
+    return !(d && d.map === TRAVEL.map && levelKey(d.map, d.level) === levelKey(TRAVEL.map, TRAVEL.level));
   };
   // the route's map, drawn as the places inside a place are, opening on the place the party travels from
   function renderTravelMap() {
     const M = get(TRAVEL.map), placed = M && placedInside(M);
     if (!placed) return false;
-    if (TRAVEL.level !== undefined && levelsOf(M.id)) LEVEL_VIEW.inside.set(M.id, TRAVEL.level);
+    if (TRAVEL.level !== null && levelsOf(M.id)) LEVEL_VIEW.inside.set(M.id, TRAVEL.level);
     const came = CAME_FROM;
     CAME_FROM = TRAVEL.from;
     renderInside(M, placed);
@@ -1193,6 +1192,29 @@ export function mount(element, options = {}) {
     SCENE.home = saved.home;
     if (SCENE.round && saved.centre && SCENE.round.map === saved.map) SCENE.round.centre = saved.centre;
     fitScene();
+  }
+  // a level button while the panel is open and the map shown is the one it measures: it changes what is offered and measured
+  function travelLevel(key) {
+    const entry = TRAVEL.entries.find((e) => e.map === TRAVEL.map && e.level === key);
+    if (entry && entry.level !== TRAVEL.level) useEntry(entry);
+  }
+  // the panel and the line go: closed, or the party moved away
+  function dropTravel() {
+    TRAVEL = null;
+    ROUTE = null;
+    ROOT.classList.remove("travelling");
+    const panel = byId("travel");
+    if (panel) panel.hidden = true;
+    byId("travel-btn")?.setAttribute("aria-expanded", "false");
+  }
+  function closeTravel() {
+    if (!TRAVEL) return;
+    const { borrowed, saved, levelView } = TRAVEL, had = !!ROUTE, inside = byId("travel").contains(document.activeElement);
+    const levels = JSON.stringify([...LEVEL_VIEW.inside]) !== JSON.stringify([...levelView]);
+    dropTravel();
+    LEVEL_VIEW.inside = levelView; // what the panel changed to show its map goes back
+    if (borrowed) restoreRoom(saved); else if (had || levels) redrawPlans();
+    if (inside) byId("travel-btn").focus({ preventScroll: true });
   }
   // the traveller as typed, or the sentence that says what is wrong (the field is marked)
   function typedTraveller() {
@@ -1243,7 +1265,7 @@ export function mount(element, options = {}) {
   function showRoute() {
     const r = byId("plan").getBoundingClientRect(), d = SCENE.drawn;
     if (!ROUTE || !d || !isRouted(d.map, d.level) || !SCENE.box || !SCENE.scale || !r.width || !r.height) return;
-    const rd = SCENE.round, cells = ROUTE.cells.map((c) => [c.x, c.y]), { base, min, max } = sceneScales(r);
+    const rd = SCENE.round, cells = routeCells(), { base, min, max } = sceneScales(r);
     const seen = () => {
       const main = (rd ? project(rd.sf, SCENE_C, rd.centre).line(cells) : flatLine(cells, SCENE_C)).filter((c) => c.main);
       // the points as the screen has them, from the middle of the plan; whole: none is behind the globe
@@ -1284,6 +1306,12 @@ export function mount(element, options = {}) {
     TRAVEL.to = id;
     byId("travel-to").value = TRAVEL.places.find((p) => p.id === id)?.label ?? "";
     refreshTravel(true);
+  }
+  // what is typed in the destination field: the place of that text, and none at once when it is no place's
+  function typedDestination() {
+    if (!TRAVEL) return;
+    const place = TRAVEL.places.find((p) => p.label === byId("travel-to").value);
+    if (place) { if (place.id !== TRAVEL.to) chooseTravel(place.id); } else if (TRAVEL.to) { TRAVEL.to = null; refreshTravel(false); }
   }
 
   // SVG pieces for one room, in units of `C` per cell, placed by its origin; squares or hexes
@@ -2828,8 +2856,9 @@ export function mount(element, options = {}) {
     const pick = TRAVEL && ev.target.closest("#plan [data-go]");
     if (pick) { ev.preventDefault(); return chooseTravel(travelTarget(pick.dataset.go)); }
     // on a map shown for the route, nothing else in the plan acts: its markers and levels are not the party's place
-    if (TRAVEL?.borrowed && ev.target.closest("#plan, #levels")) return;
+    if (TRAVEL?.borrowed && ev.target.closest("#plan")) return;
     const lv = ev.target.closest("[data-level]");
+    if (lv && TRAVEL && (TRAVEL.borrowed || (SCENE.kind === "inside" && SCENE.loc === TRAVEL.map))) return travelLevel(lv.dataset.level);
     if (lv) return pickLevel(lv.dataset.level);
     const pz = ev.target.closest("[data-pzoom]");
     if (pz) return zoomBy(Number(pz.dataset.pzoom) > 0 ? 1.25 : 0.8);
@@ -2872,12 +2901,13 @@ export function mount(element, options = {}) {
   on(window, "hashchange", route);
   on(ROOT, "input", (ev) => {
     if (!TRAVEL) return;
-    if (ev.target.id === "travel-to") chooseTravel(TRAVEL.places.find((p) => p.label === ev.target.value)?.id);
+    if (ev.target.id === "travel-to") typedDestination();
     else if (ev.target.matches("#travel-pace, #travel-slow")) refreshTravel(false);
   });
   on(ROOT, "change", (ev) => {
     if (!TRAVEL) return;
-    if (ev.target.id === "travel-to") chooseTravel(TRAVEL.places.find((p) => p.label === ev.target.value)?.id);
+    if (ev.target.id === "travel-to") typedDestination();
+    else if (ev.target.id === "travel-map") useEntry(entryFor(TRAVEL.entries, ev.target.value));
     else if (ev.target.matches("#travel-unit, #travel-swim")) refreshTravel(false);
   });
   on(document, "keydown", (ev) => { if (ev.key === "Escape" && TRAVEL && !ROOT.querySelector("dialog[open]")) closeTravel(); });
