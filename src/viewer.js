@@ -12,6 +12,7 @@ import { readWorld } from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
+import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, HOURS_A_DAY } from "./travel.js";
 
 const DMShape = globalThis.DMShape;
 
@@ -59,6 +60,7 @@ export const ICONS = {
   "lift-down": '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v9"/><path d="m8.5 13 3.5 3.5 3.5-3.5"/>',
   "trapdoor-up": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 18v-6"/><path d="m9.5 14.5 2.5-2.5 2.5 2.5"/>',
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
   recentre: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/>',
   "trapdoor-down": '<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M6 9 8 3h8l2 6"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/>',
   // sites (SPEC §7.4, from OWF 0.9)
@@ -196,6 +198,24 @@ function template(opts) {
     <div id="plan" class="plan-area"></div>
     <nav id="levels" class="levels" aria-label="${t("Levels")}" hidden></nav>
     <aside id="detail" class="detail" aria-live="polite" aria-label="${t("Card")}"></aside>
+    <button id="travel-btn" class="travel-btn" type="button" hidden aria-expanded="false" aria-controls="travel" title="${t("Travel to a place and see how far and how long it is")}">${icon("route")}<span>${t("Travel to…")}</span></button>
+    <section id="travel" class="travel" aria-label="${t("Travel to…")}" hidden>
+      <div class="travel-head"><h2>${t("Travel to…")}</h2><button class="travel-x" type="button" data-travel-close aria-label="${t("Close")}" title="${t("Close ( Esc )")}">×</button></div>
+      <label class="travel-field"><span>${t("Destination")}</span>
+        <input id="travel-to" list="travel-list" placeholder="${t("Find a place…")}" autocomplete="off"></label>
+      <datalist id="travel-list"></datalist>
+      <fieldset class="travel-who"><legend>${t("The traveller")}</legend>
+        <div class="travel-row"><label for="travel-pace">${t("Pace per day")}</label>
+          <input id="travel-pace" type="number" min="0" step="any" inputmode="decimal">
+          <select id="travel-unit" aria-label="${t("Unit of the pace")}">${PACE_UNITS.map((u) => `<option value="${u}">${u}</option>`).join("")}</select></div>
+        <div class="travel-row"><label for="travel-slow">${t("Slow ground: ×")}</label>
+          <input id="travel-slow" type="number" min="1" step="any" inputmode="decimal"></div>
+        <label class="travel-check"><input id="travel-swim" type="checkbox"> ${t("Can cross deep water")}</label>
+        <p class="travel-note">${t("A day of travel is {0} hours.", HOURS_A_DAY)}</p>
+      </fieldset>
+      <div id="travel-result" class="travel-result" role="status" aria-live="polite"></div>
+      <div class="travel-actions"><button id="travel-go" class="btn primary" type="button" data-travel-go disabled>${t("Go there")}</button> <button class="btn" type="button" data-travel-close>${t("Close")}</button></div>
+    </section>
     <details id="legend" class="legend">
       <summary>${t("Legend")}</summary>
       <div class="legend-body">
@@ -1057,6 +1077,179 @@ export function mount(element, options = {}) {
   const globeBox = (sf) => { const r = sf.radius * SCENE_C; return { x0: -r, y0: -r, x1: r, y1: r }; };
   const globeDisc = (rd, cls) => (rd?.globe ? `<circle class="${cls}" r="${rd.sf.radius * SCENE_C}"/>` : "");
 
+  // ---------- travelling on a hex map (SPEC §13.10, openworld-core 0.9) ----------
+  // "Travel to…": the quickest way from the place the party is in to another place of the same map,
+  // drawn as a line and measured. The pace is the traveller's, not the world's (the format has no
+  // field for it): the viewer keeps it in this browser, for every world.
+  let TRAVEL = null; // the panel while open: { map, level, from, places: [{ id, label }], to }
+  let ROUTE = null; // the route drawn, as openworld-core gives it
+  // kept as the play state is: not when the page keeps that itself (onChange), nor with storageKey: false
+  const travelKept = () => !OPT.onChange && OPT.storageKey !== false;
+  function readTraveller() {
+    if (!travelKept()) return cleanTraveller(null);
+    try { return cleanTraveller(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null")); } catch { return cleanTraveller(null); }
+  }
+  let TRAV = readTraveller();
+  function keepTraveller() {
+    if (travelKept()) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(TRAV)); } catch { /* not saved, still works */ }
+  }
+  const isRouted = (map, level) => !!ROUTE && ROUTE.map === map && (ROUTE.level ?? null) === (level ?? null);
+  // the line, in the drawing about to be made (PROJ is the one of a round map), as SVG; nothing when no route is on this map
+  const routeSvg = (map, level) => (isRouted(map, level) ? lineSvg(routeLine(PROJ?.map === map ? PROJ : null)) : "");
+  const routeLine = (proj) => { const cells = ROUTE.cells.map((c) => [c.x, c.y]); return proj ? proj.line(cells) : flatLine(cells, SCENE_C); };
+
+  // where the party can travel from, and on which map: the nearest map, from the place it is in up,
+  // that is a hex map with some other place on it. A room in a village on the vale travels from the village.
+  function travelOrigin() {
+    if (!HERE || !W || !canMeasure(CORE)) return null;
+    for (let X = get(HERE); X; X = X.parent ? get(X.parent) : null) {
+      if (X.type !== "location" || isGroup(X)) continue;
+      const found = [];
+      if (X.shape) found.push({ map: X.id, level: undefined, from: X.id });
+      if (X.origin && X.parent) found.push({ map: mapIdOf(X), level: X.level ?? null, from: X.id });
+      for (const c of found) {
+        const M = c.map && get(c.map);
+        if (!M || !(CORE.surfaceOf(c.map) || gridHex(c.map))) continue;
+        const here = placedKids(c.map).filter((o) => c.level === undefined || (o.level ?? null) === c.level).length + (M.shape ? 1 : 0);
+        if (here >= 2) return c;
+      }
+    }
+    return null;
+  }
+  function updateTravelButton() {
+    const from = travelOrigin();
+    byId("travel-btn").hidden = !from;
+    if (!from && TRAVEL) dropTravel();
+  }
+  // the places that can be a destination, named as the viewer names them elsewhere
+  function travelPlaces(from) {
+    return CORE.routePlaces(from.map, from.level, TRAV)
+      .filter((p) => p.id !== from.from && get(p.id) && !(p.group && isWithin(HERE, p.id)))
+      .map((p) => ({ id: p.id, label: partLabel(get(p.id)) }))
+      .sort((a, b) => a.label.localeCompare(b.label, ROOT.lang));
+  }
+  function openTravel() {
+    const from = travelOrigin();
+    if (!from) return;
+    TRAVEL = { ...from, places: travelPlaces(from), to: null };
+    byId("travel-list").innerHTML = TRAVEL.places
+      .map((p) => `<option value="${esc(p.label)}" data-id="${esc(p.id)}">${esc(ancestors(p.id).map(nameOf).join(" › "))}</option>`).join("");
+    const to = byId("travel-to");
+    to.value = "";
+    byId("travel-pace").value = TRAV.pace.size;
+    byId("travel-unit").value = TRAV.pace.unit;
+    byId("travel-slow").value = TRAV.slow;
+    byId("travel-swim").checked = TRAV.swim;
+    byId("travel").hidden = false;
+    byId("travel-btn").setAttribute("aria-expanded", "true");
+    ROOT.classList.add("travelling");
+    refreshTravel(false);
+    to.focus({ preventScroll: true });
+  }
+  // the panel and the line go: closed, or the party moved away
+  function dropTravel() {
+    TRAVEL = null;
+    ROUTE = null;
+    ROOT.classList.remove("travelling");
+    const panel = byId("travel");
+    if (panel) panel.hidden = true;
+    byId("travel-btn")?.setAttribute("aria-expanded", "false");
+  }
+  function closeTravel() {
+    if (!TRAVEL) return;
+    const had = !!ROUTE, inside = byId("travel").contains(document.activeElement);
+    dropTravel();
+    if (had) redrawPlans();
+    if (inside) byId("travel-btn").focus({ preventScroll: true });
+  }
+  // the traveller as typed, or the sentence that says what is wrong (the field is marked)
+  function typedTraveller() {
+    const field = (id, ok) => { const el = byId(id); if (ok) el.removeAttribute("aria-invalid"); else el.setAttribute("aria-invalid", "true"); return ok; };
+    const number = (id) => (byId(id).value.trim() === "" ? NaN : Number(byId(id).value));
+    const size = number("travel-pace"), factor = number("travel-slow");
+    const paceOk = field("travel-pace", validPace(size)), slowOk = field("travel-slow", validSlow(factor));
+    if (!paceOk) return { error: t("The pace must be more than 0.") };
+    if (!slowOk) return { error: t("Slow ground must be 1 or more.") };
+    const unit = byId("travel-unit").value;
+    return { traveller: { pace: { size, unit: PACE_UNITS.includes(unit) ? unit : TRAV.pace.unit }, slow: factor, swim: byId("travel-swim").checked } };
+  }
+  // measures the way to the destination with the traveller as it stands, and says it; `fit`: the
+  // destination is new, so all of the route is brought into view
+  function refreshTravel(fit) {
+    if (!TRAVEL) return;
+    const typed = typedTraveller();
+    let route = null, html = "";
+    if (typed.error) html = `<p class="travel-note travel-error">${esc(typed.error)}</p>`;
+    else {
+      TRAV = typed.traveller;
+      keepTraveller();
+      if (!TRAVEL.to) html = `<p class="travel-note">${esc(t("From {0}. Choose a place, or click one on the map.", nameOf(get(TRAVEL.from))))}</p>`;
+      else {
+        const r = CORE.routeResult(TRAVEL.from, TRAVEL.to, TRAV), ends = `${esc(nameOf(get(TRAVEL.from)))} → ${esc(nameOf(get(TRAVEL.to)))}`;
+        route = r.route;
+        if (!route) html = `<p class="travel-sub">${ends}</p><p class="travel-note travel-none">${esc(noRouteText(r.reason, t))}</p>`;
+        else {
+          const passed = placesPassed(route, (id) => { const o = get(id); return o && o.type === "location" && id !== route.map ? nameOf(o) : ""; });
+          html = `<p class="travel-sub">${ends}</p><p class="travel-len">${esc(lengthText(route, t, ROOT.lang))}</p>`
+            + (passed.length ? `<p class="travel-via">${esc(t("Passing: {0}", passed.slice(0, 12).join(", ") + (passed.length > 12 ? "…" : "")))}</p>` : "");
+        }
+      }
+    }
+    byId("travel-result").innerHTML = html;
+    byId("travel-go").disabled = !route;
+    setRoute(route, fit);
+  }
+  // the line follows the route; it is drawn again only when the cells it goes through change
+  function setRoute(route, fit) {
+    const key = (r) => (r ? `${r.map}|${r.level}|${r.cells.map((c) => `${c.x},${c.y}`).join(";")}` : "");
+    const same = key(route) === key(ROUTE);
+    ROUTE = route;
+    if (!same) redrawPlans();
+    if (route && (fit || !same)) showRoute();
+  }
+  // all of the route in view when the map allows: the view moves, and zooms out, only as far as it must
+  function showRoute() {
+    const r = byId("plan").getBoundingClientRect(), d = SCENE.drawn;
+    if (!ROUTE || !d || !isRouted(d.map, d.level) || !SCENE.box || !SCENE.scale || !r.width || !r.height) return;
+    const rd = SCENE.round, cells = ROUTE.cells.map((c) => [c.x, c.y]), { base, min, max } = sceneScales(r);
+    const seen = () => {
+      const main = (rd ? project(rd.sf, SCENE_C, rd.centre).line(cells) : flatLine(cells, SCENE_C)).filter((c) => c.main);
+      // the points as the screen has them, from the middle of the plan; whole: none is behind the globe
+      return { pts: pointsOf(main).map(([x, y]) => turned([x - SCENE.box.cx, y - SCENE.box.cy], SCENE.angle)),
+        whole: main.every((c) => c.start && c.end && c.pts.length === 1) };
+    };
+    let { pts, whole } = seen();
+    const pan = rd?.globe ? [0, 0] : SCENE.pan, margin = 28 / SCENE.scale, hw = r.width / SCENE.scale / 2 - margin, hh = r.height / SCENE.scale / 2 - margin;
+    if (whole && pts.every(([x, y]) => Math.abs(x - pan[0]) <= hw && Math.abs(y - pan[1]) <= hh)) return;
+    if (rd?.globe) {
+      // turn the globe to the middle of the route
+      rd.centre = middle(rd.sf, cells);
+      ({ pts, whole } = seen());
+    }
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), globe = !!rd?.globe;
+    const w = globe ? 2 * Math.max(...xs.map(Math.abs)) : Math.max(...xs) - Math.min(...xs);
+    const h = globe ? 2 * Math.max(...ys.map(Math.abs)) : Math.max(...ys) - Math.min(...ys);
+    const fits = Math.min(w ? (r.width * 0.86) / w : Infinity, h ? (r.height * 0.86) / h : Infinity) / base;
+    SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom, fits));
+    SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    SCENE.home = false;
+    fitScene();
+  }
+  // a place picked on the map: the one of the destinations it is, or is in
+  function travelTarget(id) {
+    for (let o = get(id); o; o = o.parent ? get(o.parent) : null) {
+      if (o.id === TRAVEL.from) return null;
+      if (TRAVEL.places.some((p) => p.id === o.id)) return o.id;
+    }
+    return null;
+  }
+  function chooseTravel(id) {
+    if (!TRAVEL || !id) return;
+    TRAVEL.to = id;
+    byId("travel-to").value = TRAVEL.places.find((p) => p.id === id)?.label ?? "";
+    refreshTravel(true);
+  }
+
   // SVG pieces for one room, in units of `C` per cell, placed by its origin; squares or hexes
   function roomGeometry(room, C) {
     const sh = shapeOf(room);
@@ -1302,7 +1495,7 @@ export function mount(element, options = {}) {
   // box: the view a place opens with; full: everything drawn (the farthest zoom); fill: it opens
   // filling the plan area, not showing all of the box; focus: the point it opens on (else the middle);
   // zoom: 1 at the opening view; pan: the view's shift, in plan units; home: not moved by hand yet
-  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0, round: null };
+  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0, round: null, drawn: null };
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
@@ -1323,7 +1516,7 @@ export function mount(element, options = {}) {
       glide = { round: was0.centre, at: [SCENE.box.cx + px, SCENE.box.cy + py], scale: SCENE.scale };
     }
     const before = { kind: SCENE.kind, scale: SCENE.scale, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
-    Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null, round: null }, s);
+    Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null, round: null, drawn: null }, s);
     if (!same) {
       SCENE.zoom = 1;
       SCENE.home = true;
@@ -1375,7 +1568,10 @@ export function mount(element, options = {}) {
   // cells and exit icons on its doors; hovering a marker shows its card on the right
   function renderScene(loc) {
     const C = SCENE_C;
-    const round = roundView(drawnOn(loc), "plan", loc.id, [loc]);
+    const map = drawnOn(loc), level = loc.level ?? null;
+    const round = roundView(map, "plan", loc.id, [loc]);
+    // with a route on this map the names go over its line, as on a round map
+    const lined = !!round || isRouted(map, level);
     const geometry = () => {
       const of = (list) => list.map((r) => ({ r, g: roomGeometry(r, C) }));
       return { here: roomGeometry(loc, C), around: of(neighbours(loc)), others: of(otherLevels(loc)), outside: of(surroundings(loc)) };
@@ -1394,10 +1590,10 @@ export function mount(element, options = {}) {
     const draw = () => {
       const { here, around, others, outside } = geo;
       return {
-        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${round ? namesOver([...outside, ...around], seenClass, label) : ""}
+        ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}
         ${isPart(loc) || here.hidden ? "" : hereLabel(loc, here, C)}
         ${groupLabelSvg([...around, { r: loc, g: here }].filter((x) => !x.g.hidden))}`,
         marks: `${outside.map(({ r, g }) => siteMark(r, g)).join("")}${around.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${here.hidden ? "" : sceneMarks(loc, here) + pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside].filter((x) => !x.g.hidden))}`,
@@ -1409,7 +1605,7 @@ export function mount(element, options = {}) {
       ${GLOBE_LIGHT}<g data-spin data-cx="${box.cx}" data-cy="${box.cy}">${first.body}</g></svg>
       <div class="marks">${first.marks}</div>
       <div class="plan-tip" hidden></div>`;
-    setScene({ kind: "plan", loc: loc.id, box, full, angle, maxPx: MAX_CELL_PX / SCENE_C, round });
+    setScene({ kind: "plan", loc: loc.id, box, full, angle, maxPx: MAX_CELL_PX / SCENE_C, round, drawn: { map, level } });
     renderLevels();
   }
   // the size of some places as a globe turned to them shows them, round the middle of the globe
@@ -1449,6 +1645,7 @@ export function mount(element, options = {}) {
     const map = isGroup(loc) ? drawnOn(shown[0]) : loc.id, part = map !== loc.id;
     const opens = from || shown.find((r) => loc.entry && isWithin(loc.entry, r.id)) || shown[0];
     const round = roundView(map, "inside", loc.id, part ? shown : [opens].filter(Boolean));
+    const lined = !!round || isRouted(map, key);
     const geometry = () => {
       const of = (list) => list.map((r) => ({ r, g: roomGeometry(r, SCENE_C) }));
       // its own plan, under every level, at (0, 0) of its grid
@@ -1466,8 +1663,8 @@ export function mount(element, options = {}) {
       return {
         body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
-        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${round || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        ${globeDisc(round, "globe-shade")}${round ? namesOver(parts, seenClass, label) : ""}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
+        ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        ${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
         marks: `${parts.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts.filter((x) => !x.g.hidden))}`,
       };
     };
@@ -1478,7 +1675,7 @@ export function mount(element, options = {}) {
       <div class="marks">${first.marks}</div>
       <div class="plan-tip" hidden></div>`;
     // it opens filling the plan area, on the place the party comes from; zooming out shows all of it
-    setScene({ kind: "inside", loc: loc.id, box: full, full: round?.globe ? boxOf(globeBox(round.sf)) : full, fill: !round?.globe && !(round && part), focus, angle: -90 * (PLAY.rot || 0), maxPx: MAX_MAP_CELL_PX / SCENE_C, round });
+    setScene({ kind: "inside", loc: loc.id, box: full, full: round?.globe ? boxOf(globeBox(round.sf)) : full, fill: !round?.globe && !(round && part), focus, angle: -90 * (PLAY.rot || 0), maxPx: MAX_MAP_CELL_PX / SCENE_C, round, drawn: { map, level: key } });
     renderLevels();
   }
 
@@ -2094,7 +2291,7 @@ export function mount(element, options = {}) {
   function render(locId, focusId) {
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
-    if (HERE !== locId) CAME_FROM = HERE;
+    if (HERE !== locId) { CAME_FROM = HERE; dropTravel(); } // the party moved away: the line goes
     HERE = locId;
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
@@ -2189,6 +2386,7 @@ export function mount(element, options = {}) {
     HL = null;
     const placed = (!planned || levelsOf(loc.id)) && placedInside(loc);
     if (placed) renderInside(loc, placed); else if (planned || onMap) renderScene(loc); else renderGraph(loc);
+    updateTravelButton();
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -2579,6 +2777,12 @@ export function mount(element, options = {}) {
     redrawPlans();
   });
   on(ROOT, "click", (ev) => {
+    if (ev.target.closest("[data-travel-close]")) return closeTravel();
+    if (ev.target.closest("[data-travel-go]")) { if (TRAVEL?.to) arrive(TRAVEL.to); return; }
+    if (ev.target.closest("#travel-btn")) return TRAVEL ? closeTravel() : openTravel();
+    // with the travel panel open, a place clicked on the map is the destination, and the party stays (a drag never gets here)
+    const pick = TRAVEL && ev.target.closest("#plan [data-go]");
+    if (pick) { ev.preventDefault(); return chooseTravel(travelTarget(pick.dataset.go)); }
     const lv = ev.target.closest("[data-level]");
     if (lv) return pickLevel(lv.dataset.level);
     const pz = ev.target.closest("[data-pzoom]");
@@ -2620,6 +2824,17 @@ export function mount(element, options = {}) {
     }
   });
   on(window, "hashchange", route);
+  on(ROOT, "input", (ev) => {
+    if (!TRAVEL) return;
+    if (ev.target.id === "travel-to") chooseTravel(TRAVEL.places.find((p) => p.label === ev.target.value)?.id);
+    else if (ev.target.matches("#travel-pace, #travel-slow")) refreshTravel(false);
+  });
+  on(ROOT, "change", (ev) => {
+    if (!TRAVEL) return;
+    if (ev.target.id === "travel-to") chooseTravel(TRAVEL.places.find((p) => p.label === ev.target.value)?.id);
+    else if (ev.target.matches("#travel-unit, #travel-swim")) refreshTravel(false);
+  });
+  on(document, "keydown", (ev) => { if (ev.key === "Escape" && TRAVEL && !ROOT.querySelector("dialog[open]")) closeTravel(); });
   handMoves();
   on(ROOT, "pointermove", showTip);
   on(ROOT, "pointerleave", showTip);
