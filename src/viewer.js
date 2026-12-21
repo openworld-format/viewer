@@ -661,6 +661,15 @@ export function mount(element, options = {}) {
   const doorToggle = (p) => (isDoor(p) ? `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${isOpen(p) ? " checked" : ""}>${t("open")}</label>` : "");
 
   // reflect flags on the page without re-rendering (keeps hover cards and scroll)
+  // the boxes as the state of play has them (a card left open while a trip ticked entries, a loot taken that no longer burns)
+  function afterFlags() {
+    ROOT.querySelectorAll("[data-flag]").forEach((b) => {
+      const k = b.dataset.flag;
+      b.checked = /:lit$/.test(k) ? isLit(get(k.slice(0, -4))) : flagged(k);
+    });
+    ROOT.querySelectorAll("ol.seq").forEach(markNext);
+    refreshFlags();
+  }
   function refreshFlags() {
     ROOT.querySelectorAll(".obj[data-id]").forEach((el) => {
       const o = get(el.dataset.id);
@@ -836,6 +845,7 @@ export function mount(element, options = {}) {
   function showToPlayers(o) {
     if (!o) return;
     const dlg = byId("handout");
+    dlg.setAttribute("aria-label", t("Document for the players"));
     dlg.querySelector(".handout-body").innerHTML = `
       <h2>${esc(o.name || nameOf(o))}</h2>
       ${o.description ? `<div class="handout-look">${md(o.description)}</div>` : ""}
@@ -1146,7 +1156,7 @@ export function mount(element, options = {}) {
   }
   // the shading of a plan: the level of light of each cell where it is dim or dark; null when nothing is shaded
   function lightLayer(map, level) {
-    if (!LITE.shade || !worldHasLight()) return null;
+    if (!LITE.shade || !worldHasLight()) { byId("light-trunc").hidden = true; return null; }
     const day = PLAY.night !== true;
     if (PROJ?.map === map) return { round: true, day }; // round maps: the levels of the places alone
     const res = CORE.lightOnMap(map, levelKey(map, level), { day, flags: PLAY.flags });
@@ -1174,17 +1184,29 @@ export function mount(element, options = {}) {
     if (res) {
       const mine = res.cells.filter((c) => c.light && (c.id === HERE || isWithin(c.id, HERE)));
       for (const c of mine) if (level === null || RANKS[c.light] > RANKS[level]) level = c.light;
-      // what lights the place: the sources that stand in it, and those that are near and whose going out makes it darker
-      // (a fixed one cannot be put out in the test, so only its place counts)
+      // what lights the place: the sources that stand in it, and the near ones whose going out makes it darker (a fixed one
+      // cannot be put out in the test, so only its place counts). Plain loops and at most 3 more runs, in 120 ms
       if (level && own !== "bright" && !(own === "daylight" && day)) {
-        const score = (r) => r.cells.reduce((n, c) => n + (c.light && (c.id === HERE || isWithin(c.id, HERE)) ? 1 + RANKS[c.light] : 0), 0);
-        const size = gridOf(map)?.size ?? 1, hex = !!shapeOf(loc)?.hex, at = (c) => [c.x, c.y * (hex ? 0.866 : 1)], base = score(res);
-        const near = res.sources.map((src) => ({ src, d: Math.min(...src.cells.flatMap((a) => mine.map((c) => Math.hypot(at(a)[0] - at(c)[0], at(a)[1] - at(c)[1]) * size))) }))
-          .filter(({ src, d }) => d <= src.dim + size * 0.6).sort((p, q) => p.d - q.d).slice(0, 5);
-        for (const { src } of near) {
-          const o = get(src.id), inside = locationOf(src.id) === HERE || isWithin(locationOf(src.id), HERE);
-          const without = inside || sourceOf(o)?.fixed ? null : CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: { ...PLAY.flags, [`${src.id}:lit`]: false } });
-          if (inside || (without && score(without) < base)) by.push(short(nameOf(o), 40));
+        const score = (r) => { let n = 0; for (const c of r.cells) if (c.light && (c.id === HERE || isWithin(c.id, HERE))) n += 1 + RANKS[c.light]; return n; };
+        const size = gridOf(map)?.size ?? 1, hex = !!shapeOf(loc)?.hex, k = hex ? 0.866 : 1, base = score(res), t0 = performance.now();
+        const cand = [];
+        for (const src of res.sources) {
+          let d = Infinity;
+          for (const a of src.cells) for (const c of mine) { const e = Math.hypot(a.x - c.x, (a.y - c.y) * k) * size; if (e < d) d = e; }
+          if (d <= src.dim + size * 0.6) cand.push({ src, d });
+        }
+        cand.sort((p, q) => p.d - q.d);
+        let runs = 0;
+        for (const { src } of cand) {
+          if (by.length >= 4) break;
+          const o = get(src.id), at = locationOf(src.id), inside = at === HERE || isWithin(at, HERE);
+          let lights = inside;
+          if (!inside && !sourceOf(o)?.fixed && runs < 3 && performance.now() - t0 < 120) {
+            runs++;
+            const without = CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: { ...PLAY.flags, [`${src.id}:lit`]: false } });
+            lights = !!without && score(without) < base;
+          }
+          if (lights) by.push(short(nameOf(o), 40));
         }
       }
     }
@@ -1195,9 +1217,11 @@ export function mount(element, options = {}) {
     btn.hidden = !known;
     if (!known && !byId("light").hidden) closeLight();
     const el = byId("light-note");
-    if (el) el.textContent = placeLight();
+    const words = el ? placeLight() : "";
+    if (el && el.textContent !== words) el.textContent = words;
   }
-  function openLight() {
+  // the form as the settings and the game have them
+  function syncLightForm() {
     byId("light-shade").checked = LITE.shade;
     byId("light-day").value = PLAY.night === true ? "night" : "day";
     byId("light-carry").value = LITE.carry.kind;
@@ -1207,6 +1231,9 @@ export function mount(element, options = {}) {
     byId("light-vision").value = LITE.vision ? LITE.vision.size : 0;
     byId("light-vunit").value = LITE.vision?.unit ?? LITE.carry.unit;
     byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
+  }
+  function openLight() {
+    syncLightForm();
     byId("light").hidden = false;
     byId("light-btn").setAttribute("aria-expanded", "true");
     ROOT.classList.add("lighting");
@@ -1220,14 +1247,15 @@ export function mount(element, options = {}) {
     if (inside) byId("light-btn").focus({ preventScroll: true });
   }
   // the control as it stands: the party's settings are kept in this browser, day or night in the game
-  function readLightForm() {
+  function readLightForm(field) {
     const num = (id, d) => { const v = Number(byId(id).value); return byId(id).value !== "" && Number.isFinite(v) && v >= 0 ? v : d; };
     const size = num("light-vision", 0), night = byId("light-day").value === "night";
     LITE = cleanLight({ shade: byId("light-shade").checked, carry: { kind: byId("light-carry").value, bright: num("light-bright", 20), dim: num("light-dim", 40), unit: byId("light-unit").value },
       vision: size > 0 ? { size, unit: byId("light-vunit").value } : null });
-    byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
     keepLight();
-    if (night !== (PLAY.night === true)) { if (night) PLAY.night = true; else delete PLAY.night; savePlay(); }
+    // the game's day or night is written only when its own field was changed, not when the game changed under the open form
+    if (field === "light-day" && night !== (PLAY.night === true)) { if (night) PLAY.night = true; else delete PLAY.night; savePlay(); }
+    syncLightForm(); // what was typed as it was taken (a dim below the bright one)
     redrawPlans();
   }
 
@@ -1245,7 +1273,13 @@ export function mount(element, options = {}) {
   let JOURNEY = null;
   // what a trip changes in the state of play (the clock, the entries used), kept only when the party really moves: set before
   // `arrive`, which may ask "Which way?", run by `render` when the party is in its new place, dropped by a cancel or by closing
-  let COMMIT = null;
+  let COMMIT = null; // { apply, moving }: `moving` once the trip's own move has been made (tripGo); any other change of place drops it
+  const tripGo = (id, focus) => { if (COMMIT) COMMIT.moving = true; go(id, focus); };
+  // a question asked on the way ("Which way?", an obstacle) is dropped, and the trip with it
+  function dropQuestion() {
+    COMMIT = null; PENDING = null; WAYS = [];
+    for (const id of ["way-pick", "pass-warn"]) { const d = byId(id); if (d) { delete d.dataset.chosen; if (d.open) d.close(); } }
+  }
   // kept as the play state is: not when the page keeps that itself (onChange), nor with storageKey: false
   const travelKept = () => !OPT.onChange && OPT.storageKey !== false;
   function readTraveller() {
@@ -1455,7 +1489,7 @@ export function mount(element, options = {}) {
     // the entries of a sequence used so far: those ticked, then those this journey has given
     const usedOf = (table) => { if (!used.has(table.id ?? table)) used.set(table.id ?? table, new Set(seqUsed(table))); return used.get(table.id ?? table); };
     const results = rollJourney(plan.rolls, CORE.rollTable, random, usedOf);
-    JOURNEY = { route: ROUTE, results, leftover: plan.leftover, total: plan.total, capped: plan.capped, hoursOf: ROUTE.cells.map((c) => c.days * HOURS_A_DAY),
+    JOURNEY = { at: performance.now(), route: ROUTE, results, leftover: plan.leftover, total: plan.total, capped: plan.capped, hoursOf: ROUTE.cells.map((c) => c.days * HOURS_A_DAY),
       happened: results.reduce((n, r) => n + (r.n ? 1 : 0), 0) };
     const box = byId("travel-journey");
     box.hidden = false;
@@ -1472,11 +1506,16 @@ export function mount(element, options = {}) {
     const link = mob ? `<button type="button" class="link" data-creature="${esc(mob.id)}">${esc(clip(nameOf(mob), 80))}</button>${creatures ? ` (${creatures})` : ""}` : "";
     return [link, e?.text ? inline(clip(e.text)) : ""].filter(Boolean).join(" · ");
   }
+  // where "Stop" leaves the party: at the place of the encounter, or, on the start of the route, where it is
+  function stopText(roll) {
+    const place = stopPlace(JOURNEY.route, roll.step, (id) => get(id)?.type === "location" && id !== JOURNEY.route.map);
+    return place === JOURNEY.route.from ? t("Stop: stay in {0}", clip(nameOf(get(HERE)), 40)) : t("Stop at {0}", clip(nameOf(get(place)), 40));
+  }
   function journeyHtml() {
     const J = JOURNEY, items = J.results.flatMap(({ roll, result, n }, i) => (n ? [`<li class="enc">
       <div class="enc-head"><span class="enc-n">${n}</span> ${esc(t("after {0}", timeText(roll.hour / HOURS_A_DAY, t, ROOT.lang)))} · ${esc(clip(placeOf(roll), 80))} · <i>${esc(clip(nameOf(roll.table), 80))}</i></div>
       <div class="enc-text">${journeyEntry(result.entry)}</div>
-      <button class="btn enc-stop" type="button" data-travel-stop="${i}">${esc(t("Stop here"))}</button></li>`] : []));
+      <button class="btn enc-stop" type="button" data-travel-stop="${i}">${esc(stopText(roll))}</button></li>`] : []));
     return `<p id="travel-summary" class="travel-len" tabindex="-1">${esc(summaryText(J.results.length, J.happened, ROOT.lang, t))}</p>${J.capped ? `<p class="travel-note">${esc(cappedText())}</p>` : ""}
       ${items.length ? `<ul class="travel-enc" aria-label="${esc(t("Encounters"))}">${items.join("")}</ul>` : ""}`;
   }
@@ -1503,20 +1542,23 @@ export function mount(element, options = {}) {
       J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
       setLeftover(leftover);
     };
-    settle(index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map), apply);
+    const place = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
+    // a stop on the start of the route is a stop where the party is: it does not move
+    settle(place, apply, index >= 0 && place === J.route.from);
   }
   const setLeftover = (n) => { if (n) PLAY.leftover = n; else delete PLAY.leftover; savePlay(); };
   // the party goes to a place, and `apply` is done when it has gone; where it already is, the panel closes and it is done now.
   // Cancelled (the question "Which way?"), nothing is used up and the journey stays
-  function settle(to, apply) {
-    if (to === HERE) { apply(); return closeTravel(); }
-    COMMIT = apply;
+  function settle(to, apply, stay) {
+    if (stay || to === HERE) { apply(); afterFlags(); return closeTravel(); }
+    COMMIT = { apply, moving: false };
     arrive(to);
   }
   function showCreature(id) {
     const o = get(id);
     if (!o) return;
     const dlg = byId("handout");
+    dlg.setAttribute("aria-label", nameOf(o));
     dlg.querySelector(".handout-body").innerHTML = `<div class="creature-card">${renderObject(o)}</div>`;
     dlg.showModal();
   }
@@ -1561,10 +1603,10 @@ export function mount(element, options = {}) {
   // the main button: with rolls on the way, "Set out", then "Arrive"; else "Go there", which keeps the clock as it ends
   function goTravel() {
     if (!TRAVEL?.to) return;
-    if (JOURNEY) return finishJourney(-1);
+    if (JOURNEY) return performance.now() - JOURNEY.at < 500 ? undefined : finishJourney(-1); // a double click on "Set out" is not "Arrive"
     if (TRAVEL.plan?.rolls.length) return setOut();
     const left = TRAVEL.plan ? cleanLeftover(TRAVEL.plan.leftover) : null;
-    if (left !== null) COMMIT = () => setLeftover(left);
+    if (left !== null) COMMIT = { apply: () => setLeftover(left), moving: false };
     arrive(TRAVEL.to);
   }
   // a place picked on the map: the one of the destinations it is, or is in
@@ -1929,8 +1971,11 @@ export function mount(element, options = {}) {
     const draw = () => {
       const { here, around, others, outside } = geo;
       const L = lightLayer(map, level), veil = (r, g) => veilOf(L, r, g);
+      // the surroundings of a building lie on its parent's map, in the building's frame: they are shaded by the light of that map
+      const B = outside.length ? get(loc.parent) : null, OL = B ? lightLayer(mapIdOf(B), B.level ?? null) : null;
+      const outVeil = (r, g) => veilOf(OL && !OL.round ? { at: (x, y) => OL.at(x + B.origin.x, y + B.origin.y) } : null, r, g);
       return {
-        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         <g class="here-room">${here.body}${veil(loc, here)}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
@@ -2136,9 +2181,9 @@ export function mount(element, options = {}) {
     for (const [g, pts] of geo.cellsOf) {
       const o = get(geo.legend[g]);
       if (!o || o.type === "passage") continue;
-      const tip = `${nameOf(room)} — ${TYPE_LABELS[o.type]}: ${nameOf(o)}`;
+      const tip = `${nameOf(room)} — ${TYPE_LABELS[o.type]}: ${nameOf(o)}${sourceTip(o)}`;
       for (const [x, y] of pts) {
-        out.push(`<button class="mk far t-${esc(o.type)}${isDone(o) ? " done" : ""}" data-ax="${x}" data-ay="${y}" data-go="${esc(room.id)}" data-focus="${esc(o.id)}" data-tip="${esc(`${markTip(o)}<br><span class="tip-where">${esc(nameOf(room))}</span>`)}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
+        out.push(`<button class="mk far t-${esc(o.type)}${isDone(o) ? " done" : ""}${sourceOf(o) ? (isLit(o) ? " src-lit" : " src-out") : ""}" data-ax="${x}" data-ay="${y}" data-go="${esc(room.id)}" data-focus="${esc(o.id)}" data-tip="${esc(`${markTip(o)}<br><span class="tip-where">${esc(nameOf(room))}</span>`)}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
       }
     }
     return out.join("");
@@ -2652,7 +2697,10 @@ export function mount(element, options = {}) {
     if (!loc || loc.type !== "location") return render(W.root.id);
     if (HERE !== locId) {
       CAME_FROM = HERE;
-      if (COMMIT) { const apply = COMMIT; COMMIT = null; apply(); } // the trip is over: what it changed is kept
+      // the trip is over, and what it changed is kept, only if this move is the trip's own (not Back, nor `go`)
+      const trip = COMMIT?.moving ? COMMIT.apply : null;
+      dropQuestion();
+      if (trip) trip();
       dropTravel();
     } // the party moved away: the line goes
     HERE = locId;
@@ -2847,9 +2895,9 @@ export function mount(element, options = {}) {
   function arrive(toId) {
     if (isGroup(get(toId))) { const to = CORE.arrive(toId, HERE); if (to && to !== toId) return arrive(to); }
     const Y = get(toId), F = get(HERE);
-    if (!Y || !F || Y.type !== "location") return go(toId);
+    if (!Y || !F || Y.type !== "location") return tripGo(toId);
     const hub = isHub(Y) || isSiteMark(Y);
-    if (!hub && Y.parent === F.parent) return go(toId);
+    if (!hub && Y.parent === F.parent) return tripGo(toId);
     const ways = waysInto(toId, F.id);
     if (ways.length === 1) return takeWay(ways[0]);
     if (ways.length > 1) {
@@ -2860,18 +2908,18 @@ export function mount(element, options = {}) {
         <ul class="ways">${ways.map((w, i) => `<li><button class="btn" data-way="${i}">${esc(nameOf(w.p))} → ${esc(nameOf(get(w.p[w.end])))}</button></li>`).join("")}</ul>`;
       return dlg.showModal();
     }
-    return go(hub ? entryOf(toId) : toId);
+    return tripGo(hub ? entryOf(toId) : toId);
   }
 
   function goThrough(via, toId, focusId) {
     const [pid, end] = via.split(":");
     const p = get(pid);
-    if (!PLAY.game || !p || p.type !== "passage") return go(toId, focusId);
+    if (!PLAY.game || !p || p.type !== "passage") return tripGo(toId, focusId);
     const pass = (flags) => {
       for (const f of flags) PLAY.flags[f] = true;
       if (isDoor(p) && !isOpen(p)) PLAY.flags[openKey(p)] = true; // a closed door opens on passing
       savePlay();
-      go(toId, focusId);
+      tripGo(toId, focusId);
     };
     const list = obstacles(p, end);
     if (!list.length) return pass([]);
@@ -3143,6 +3191,7 @@ export function mount(element, options = {}) {
   });
   on(ROOT, "click", (ev) => {
     if (ev.target.closest("[data-travel-close]")) return closeTravel();
+    if (ev.target.closest("#handout[open] .creature-card [data-go]")) byId("handout").close(); // a link in a creature's card leaves the card
     if (ev.target.closest("[data-light-close]")) return closeLight();
     if (ev.target.closest("#light-btn")) return byId("light").hidden ? openLight() : closeLight();
     if (ev.target.closest("[data-travel-go]")) return goTravel();
@@ -3177,7 +3226,7 @@ export function mount(element, options = {}) {
       rs.closest("details").open = false;
       if (!confirm(t(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?"))) return;
       VISITED.clear();
-      if (all) { PLAY.flags = {}; delete PLAY.leftover; }
+      if (all) { PLAY.flags = {}; delete PLAY.leftover; delete PLAY.night; dropQuestion(); if (!byId("light").hidden) syncLightForm(); }
       savePlay();
       redrawPlans();
       if (TRAVEL) refreshTravel(false); // the clock and the entries used have changed
@@ -3216,7 +3265,7 @@ export function mount(element, options = {}) {
     if (ev.key !== "Escape" || ROOT.querySelector("dialog[open]")) return;
     if (TRAVEL) closeTravel(); else if (!byId("light").hidden) closeLight();
   });
-  on(ROOT, "change", (ev) => { if (ev.target.id?.startsWith("light-") && ev.target.closest("#light")) readLightForm(); });
+  on(ROOT, "change", (ev) => { if (ev.target.id?.startsWith("light-") && ev.target.closest("#light")) readLightForm(ev.target.id); });
   handMoves();
   on(ROOT, "pointermove", showTip);
   on(ROOT, "pointerleave", showTip);
@@ -3267,7 +3316,7 @@ export function mount(element, options = {}) {
     // the same flag can show twice (an item's head and its card)
     ROOT.querySelectorAll(`[data-flag="${CSS.escape(box.dataset.flag)}"]`).forEach((b) => (b.checked = box.checked));
     savePlay();
-    refreshFlags();
+    afterFlags();
     // finding a hidden side, or the event that reveals it, changes how its passage is drawn
     if (/:(a|b):found$|:done$|:lit$/.test(box.dataset.flag)) redrawPlans();
   });
@@ -3303,8 +3352,10 @@ export function mount(element, options = {}) {
       PLAY = freshPlay(state);
       VISITED = new Set(PLAY.visited);
       byId("game").checked = !!PLAY.game;
+      dropQuestion(); // a trip waiting for an answer is not this game's
       redrawPlans();
       if (TRAVEL) refreshTravel(false);
+      if (!byId("light").hidden) syncLightForm();
       route();
     },
     /** replaces the pins: [{ location, label, title }] */
@@ -3318,7 +3369,7 @@ export function mount(element, options = {}) {
     destroy() {
       CLEANUP.splice(0).forEach((f) => f());
       ROOT.innerHTML = "";
-      ROOT.classList.remove("owv", "dragging");
+      ROOT.classList.remove("owv", "dragging", "lighting", "travelling");
       delete ROOT.dataset.view;
       if (CURRENT === api) CURRENT = null;
     },

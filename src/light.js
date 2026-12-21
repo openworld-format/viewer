@@ -49,8 +49,8 @@ export function lightWords({ own, level, by, day, carry, vision }, t, lang) {
   if (!stated && !best) return "";
   const base = own === "daylight" && day && !by.length ? t("Daylight") : own === "daylight" && !day && !by.length && best === "dark" ? t("Dark: it is night")
     : best === "bright" ? t("Bright") : best === "dim" ? t("Dim") : t("Dark");
-  const lit = by.length && (stated == null || RANK[best] > RANK[stated] || stated !== best) ? `, ${t("lit by {0}", by.join(", "))}` : "";
-  const out = [`${base}${lit}.`];
+  const out = [`${base}.`];
+  if (by.length) out.push(t("Light from: {0}.", by.join(", ")));
   if (best !== "bright") {
     const c = carriedLight(carry, t);
     if (c) out.push(t("The party sees by {0}: bright to {1}, dim to {2}.", c.name, dist(c.bright, c.unit, lang), dist(c.dim, c.unit, lang)));

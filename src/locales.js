@@ -136,10 +136,10 @@ const fr = {
   "This plan has too many lights to spread them all: some are left out.": "Ce plan a trop de lumières pour toutes les étendre : certaines sont laissées de côté.",
   lit: "allumé", "put out": "éteint", "always lit": "toujours allumé", "never lit": "jamais allumé", light: "lumière",
   "bright to {0}, dim to {1}": "vive jusqu’à {0}, faible jusqu’à {1}", "bright to {0}": "vive jusqu’à {0}", "dim to {0}": "faible jusqu’à {0}",
-  Daylight: "Lumière du jour", "Dark: it is night": "Sombre : c’est la nuit", Bright: "Lumineux", Dim: "Pénombre", Dark: "Sombre", "lit by {0}": "éclairé par {0}",
+  Daylight: "Lumière du jour", "Dark: it is night": "Sombre : c’est la nuit", Bright: "Lumineux", Dim: "Pénombre", Dark: "Sombre", "Light from: {0}.": "Lumière : {0}.",
   candlelight: "la lueur d’une bougie", torchlight: "la lueur d’une torche", lamplight: "la lueur d’une lampe", "lantern light": "la lueur d’une lanterne", "its own light": "sa propre lumière",
   "The party sees by {0}: bright to {1}, dim to {2}.": "Le groupe voit à {0} : lumière vive jusqu’à {1}, faible jusqu’à {2}.", "Those with darkvision see to {0}.": "Ceux qui voient dans le noir voient jusqu’à {0}.",
-  "Set out": "Se mettre en route", Arrive: "Arriver", "Stop here": "S’arrêter ici", "after {0}": "après {0}",
+  "Stop at {0}": "S’arrêter à {0}", "Stop: stay in {0}": "S’arrêter : rester à {0}", "Set out": "Se mettre en route", Arrive: "Arriver", "Stop here": "S’arrêter ici", "after {0}": "après {0}",
   "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
 };
 delete fr.Feature_;

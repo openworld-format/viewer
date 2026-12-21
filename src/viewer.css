@@ -606,6 +606,7 @@
   .light select { padding: 5px 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
   .light .travel-row input { width: 5.5em; }
   .light .travel-row:not(:has(select)) { padding-right: 0; }
+  .travel-row[hidden] { display: none; }
   .light-note { margin: 4px 0 8px; font-size: 13px; font-style: italic; color: var(--quiet); }
   .light-note:empty { display: none; }
   .travel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
