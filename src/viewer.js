@@ -14,7 +14,7 @@ import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
 import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
   MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
-import { fogImage, rgbOf, keyOf } from "./fog.js";
+import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, veilSvg } from "./light.js";
 
 const DMShape = globalThis.DMShape;
@@ -1146,25 +1146,35 @@ export function mount(element, options = {}) {
   // new fog then fades in over the old one. On a globe the cover is the disc less the cells, blurred by a filter: the view is turned
   // by hand there and the cells are drawn again at each step, so a bitmap would be made over and over.
   const FOGS = new Map(); // the last images made, by what they were made of
+  const CLOUDS = new Map(); // the tile of clouds, by colour
   let FOG_SHOWN = null; // what the last plan drew: { group, key, img }, for the fade to the next
   let FOG_N = 0;
   const fogColour = () => rgbOf(getComputedStyle(ROOT).getPropertyValue("--fog"), matchMedia("(prefers-color-scheme: dark)").matches ? [46, 44, 54] : [214, 218, 222]);
   function fogLayer(group, geos, full, round) {
     const d = geos.map((g) => g.known || "").join("");
-    if (!d) return "";
+    const openAll = new Map();
+    for (const g of geos) for (const [k, v] of g.open || []) openAll.set(k, (openAll.get(k) || "") + v);
+    if (!d && !openAll.size) return "";
     const rgb = fogColour(), css = `rgb(${rgb.join(" ")})`;
     if (round?.globe) {
       const r = round.sf.radius * SCENE_C, id = `owv-fog-${++FOG_N}`;
       return `<g class="fog" pointer-events="none"><defs><clipPath id="${id}-c"><circle r="${r}"/></clipPath>
         <filter id="${id}-f" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${0.45 * SCENE_C}"/></filter></defs>
-        <g clip-path="url(#${id}-c)"><path d="M${-r - 20} ${-r - 20}h${2 * r + 40}v${2 * r + 40}h${-2 * r - 40}Z${d}" fill-rule="evenodd" fill="${css}" filter="url(#${id}-f)"/></g></g>`;
+        <g clip-path="url(#${id}-c)"><path d="M${-r - 20} ${-r - 20}h${2 * r + 40}v${2 * r + 40}h${-2 * r - 40}Z${d}${[...openAll.values()].join("")}" fill-rule="evenodd" fill="${css}" filter="url(#${id}-f)"/></g></g>`;
     }
     const pad = 3.2 * SCENE_C;
     const box = { x0: full.cx - full.w / 2 - pad, y0: full.cy - full.h / 2 - pad, x1: full.cx + full.w / 2 + pad, y1: full.cy + full.h / 2 + pad };
-    const key = `${keyOf(d)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
+    const cs = getComputedStyle(ROOT);
+    // the colour of a kind of ground: the world's own, else the theme's
+    // (the cells are drawn lighter than the kind's colour, over the floor: the wash is mixed with the floor and the fog to match)
+    const panel = rgbOf(cs.getPropertyValue("--panel"), [255, 253, 248]);
+    const mix = (c, p, k) => c.map((v, i) => Math.round(v * k + p[i] * (1 - k)));
+    const colour = (k) => (k ? mix(rgbOf(CORE?.kind(k)?.color ?? cs.getPropertyValue(`--g-${k}`), panel), panel, 0.55) : mix(panel, rgb, 0.4));
+    const open = [...openAll].map(([k, v]) => ({ d: v, rgb: colour(k) }));
+    const key = `${keyOf(d)}|${open.map((o) => `${o.rgb}${keyOf(o.d)}`)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
     let img = FOGS.get(key);
     if (!img) {
-      img = { ...fogImage({ d, box, cell: SCENE_C, rgb }), css };
+      img = { ...fogImage({ walled: d, open, box, cell: SCENE_C, rgb }), css, rgb };
       FOGS.set(key, img);
       if (FOGS.size > 6) FOGS.delete(FOGS.keys().next().value);
     }
@@ -1173,10 +1183,14 @@ export function mount(element, options = {}) {
     const fade = !round && !!was && was.group === group && was.key !== key && !reducedMotion();
     FOG_SHOWN = { group, key, img };
     // the plain colour beyond the image, and the image: it is a hair larger than the hole in the plain colour, so that no seam shows
-    const outside = (m) => `<path d="M-1e5 -1e5H1e5V1e5H-1e5ZM${m.x + 1} ${m.y + 1}h${m.width - 2}v${m.height - 2}h${2 - m.width}Z" fill-rule="evenodd" fill="${m.css}"/>`;
+    // the clouds beyond the image: one tile, repeated over everything (the image carries the same shading, so none of it shows an edge)
+    const pid = `owv-cloud-${rgb.join("-")}`, side = CLOUD_CELLS * SCENE_C;
+    if (!CLOUDS.has(pid)) CLOUDS.set(pid, cloudTile(rgb));
+    const pattern = `<pattern id="${pid}" patternUnits="userSpaceOnUse" x="0" y="0" width="${side}" height="${side}"><image href="${CLOUDS.get(pid)}" width="${side}" height="${side}" preserveAspectRatio="none"/></pattern>`;
+    const outside = (m) => `<path d="M-1e5 -1e5H1e5V1e5H-1e5ZM${m.x + 1} ${m.y + 1}h${m.width - 2}v${m.height - 2}h${2 - m.width}Z" fill-rule="evenodd" fill="url(#owv-cloud-${m.rgb.join("-")})"/>`;
     const picture = (m, cls) => `<image${cls} href="${m.url}" x="${m.x}" y="${m.y}" width="${m.width}" height="${m.height}" preserveAspectRatio="none"/>`;
     if (fade) setTimeout(() => ROOT.querySelectorAll(".fog-old").forEach((e) => e.remove()), 900);
-    return `<g class="fog" pointer-events="none">${fade ? `<g class="fog-old">${outside(was.img)}${picture(was.img, "")}</g>` : ""}${outside(img)}${picture(img, fade ? ' class="fog-in"' : "")}</g>`;
+    return `<g class="fog" pointer-events="none"><defs>${pattern}</defs>${fade ? `<g class="fog-old">${outside(was.img)}${picture(was.img, "")}</g>` : ""}${outside(img)}${picture(img, fade ? ' class="fog-in"' : "")}</g>`;
   }
 
   // ---------- light on a plan (SPEC §7.8, §10.11, §13.12, openworld-core 0.10) ----------
@@ -1749,7 +1763,8 @@ export function mount(element, options = {}) {
       return best && best[1] * 2 >= plain ? best[0] : null;
     };
     const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [], lightCells = [];
-    const closedDoors = [], leaves = [], secrets = [], knownD = []; // knownD: every cell drawn, for the fog of a player's plan
+    const closedDoors = [], leaves = [], secrets = [], knownD = []; // knownD: the cells of walled places, openD those of open ground by kind (colour), for the fog of a player's plan
+    const openRoom = PLAYER && !!CORE && !CORE.bounded(room.id), openD = new Map();
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
     const doorEdges = new Map(); // glyph -> [{ a, b, c }] its door edges, and the centre of each one's cell
@@ -1764,11 +1779,12 @@ export function mount(element, options = {}) {
     const onRound = (x, y) => { const c = sh.mapCell(x, y); return c ? round.at(...c) : []; };
     sh.rows.forEach((r, y) => [...r].forEach((g, x) => { if (g !== " ") for (const { pts, c, near, twin } of round ? onRound(x, y) : flat(x, y)) {
       const d = `M${pts.map((q) => q.join(" ")).join("L")}Z`;
-      if (PLAYER) knownD.push(d);
+      if (PLAYER && (!openRoom || g === "#")) knownD.push(d);
       if (g === "#") { solid.push(d); continue; }
       if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       if (round) floorD += d; else { floor.push(`<path class="c-floor" d="${d}"/>`); lightCells.push([x + o.x, y + o.y, d]); }
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
+      if (openRoom) { const k = look && look !== "road" && look !== "difficult" ? look : ground; openD.set(k, (openD.get(k) || "") + d); }
       // a cell of another kind than its location's ground is drawn as that kind alone
       if (ground && (!look || look === "road" || look === "difficult")) paint(ground, d, true);
       if (look) paint(look, d, false);
@@ -1832,7 +1848,7 @@ export function mount(element, options = {}) {
       drawn: x0 < x1,
       hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
       box: x0 < x1 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
-      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""),
+      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""), open: openD,
     };
   }
 
@@ -2188,7 +2204,7 @@ export function mount(element, options = {}) {
   // the page's pins (options.pins): on each drawn place that is, or holds, the pinned location
   const allPins = () => [...(OPT.pins || []), ...(PLAYER && PARTY ? [{ location: PARTY, label: t("The party"), party: true }] : [])];
   const pinsIn = (r, exact) => allPins().filter((p) => p && p.location && get(p.location) && (exact ? p.location === r.id : isWithin(p.location, r.id)));
-  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin${p.party ? " party" : ""}" data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
+  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin${p.party ? " party" : ""}"${p.party ? ` aria-label="${esc(p.label)}"` : ""} data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label && !p.party ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
 
   // what a marker is, in a few words, for the box shown on hover
   const ATTITUDE = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };

@@ -720,10 +720,13 @@
   .to-party[hidden] { display: none; }
   .to-party .icon { width: 15px; height: 15px; }
   .to-party:hover, .to-party:focus-visible { background: var(--panel); color: var(--accent); }
-  .marks > .pin.party { background: var(--accent); }
+  /* the party: a small pin above the place's name, so that it covers neither the name nor what is drawn; its words are its title */
+  .marks > .pin.party { width: 22px; height: 22px; padding: 0; justify-content: center; border-radius: 50% 50% 50% 4px; transform: translate(-50%, calc(-100% - 16px)); pointer-events: auto; }
+  .marks > .pin.party .icon { width: 13px; height: 13px; }
   .map-svg .node.party rect { stroke: var(--accent); stroke-width: 3; }
   .map-svg .stub.unexplored { opacity: .45; }
   .scene-svg .fog { pointer-events: none; }
+  &.player .plan-area { background: var(--fog); } /* what shows through the soft edge of the fog is fog */
   .scene-svg .fog-in { animation: owv-fog-in .8s ease-in-out; }
   @keyframes owv-fog-in { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .scene-svg .fog-in { animation: none; } }
