@@ -123,6 +123,13 @@ const fr = {
   "One of these places has no ground to travel on.": "L’un de ces lieux n’a pas de terrain où passer.",
   "The pace or the slow-ground factor is not valid.": "L’allure ou le facteur de terrain lent n’est pas valide.",
   "That place is not known.": "Ce lieu est inconnu.",
+  // random encounters on the way (SPEC §13.11)
+  "{0} in {1}": "{0} sur {1}", always: "toujours", never: "jamais", "{0} each": "{0} chacun", travel: "voyage",
+  "Every hour of travel": "Toutes les heures de voyage", "Every {0} hours of travel": "Toutes les {0} heures de voyage",
+  "1 encounter roll": "1 jet de rencontre", "{0} encounter rolls": "{0} jets de rencontre", "{0}: {1} × {2}": "{0} : {1} × {2}",
+  "No encounter roll on this trip": "Aucun jet de rencontre sur ce trajet", "Only the first {0} rolls are shown.": "Seuls les {0} premiers jets sont montrés.",
+  "Set out": "Se mettre en route", Arrive: "Arriver", "Stop here": "S’arrêter ici", "after {0}": "après {0}",
+  "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };

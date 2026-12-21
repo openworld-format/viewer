@@ -12,7 +12,8 @@ import { readWorld } from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
-import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY } from "./travel.js";
+import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
+  MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
 
 const DMShape = globalThis.DMShape;
 
@@ -215,6 +216,7 @@ function template(opts) {
         <p class="travel-note">${t("A day of travel is {0} hours.", HOURS_A_DAY)}</p>
       </fieldset>
       <div id="travel-result" class="travel-result" role="status" aria-live="polite"></div>
+      <div id="travel-journey" class="travel-journey" hidden></div>
       <div class="travel-actions"><button id="travel-go" class="btn primary" type="button" data-travel-go disabled>${t("Go there")}</button> <button class="btn" type="button" data-travel-close>${t("Close")}</button></div>
     </section>
     <details id="legend" class="legend">
@@ -293,6 +295,8 @@ let CURRENT = null; // the viewer on the page
  *   actions      [{ label, onSelect }]: more entries at the end of the Menu
  *   onOpenFile   (file) => {}: shows an "Open a file" button and accepts dropped files
  *   setTitle     false: leave document.title alone (default: the place or scene shown)
+ *   random       () => number in [0, 1): the dice for the random encounters of a journey ("Set out"). Default: the
+ *                browser's crypto.getRandomValues. Give your own to roll the same dice every time (tests)
  * @returns {{ getState, setState, go, destroy, world }}
  */
 export function mount(element, options = {}) {
@@ -566,6 +570,9 @@ export function mount(element, options = {}) {
     const p = { game: false, visited: [], flags: {}, rot: 0, ...(s ? JSON.parse(JSON.stringify(s)) : {}) };
     if (!Array.isArray(p.visited)) p.visited = [];
     if (!p.flags || typeof p.flags !== "object") p.flags = {};
+    // what is left of the progress to the next random encounter of a journey (SPEC §13.11): 0 ≤ leftover < 1, kept when above 0
+    p.leftover = cleanLeftover(p.leftover);
+    if (!p.leftover) delete p.leftover;
     return p;
   };
   let PLAY = freshPlay();
@@ -763,12 +770,13 @@ export function mount(element, options = {}) {
       case "encounter-table":
         if (o.mode === "sequence") {
           parts.push(`<div class="kv">${t("in order, one entry each time")}${o.when ? `: <b>${esc(o.when)}</b>` : ""}</div>`);
+          parts.push(kv("travel", esc(travelWords(o, t, ROOT.lang))));
           parts.push(`<ol class="seq">${(o.entries || []).map((e, i) => {
             const key = `${o.id}:seq:${i}`;
             return `<li><label class="flag"><input type="checkbox" data-flag="${esc(key)}"${flagged(key) ? " checked" : ""}></label> ${entryText(e)}</li>`;
           }).join("")}</ol>`);
         } else {
-          parts.push(kv("die", esc(o.die)), kv("when", esc(o.when)));
+          parts.push(kv("die", esc(o.die)), kv("when", esc(o.when)), kv("travel", esc(travelWords(o, t, ROOT.lang))));
           parts.push(`<ul>${(o.entries || []).map((e) => `<li><b>${esc(e.range)}</b> — ${entryText(e)}</li>`).join("")}</ul>`);
         }
         break;
@@ -1087,6 +1095,9 @@ export function mount(element, options = {}) {
   //   saved (the view to put back), levelView }
   let TRAVEL = null;
   let ROUTE = null; // the route drawn, as openworld-core gives it
+  // the journey rolled with "Set out", while the panel shows it: { route, results: [{ roll, result, n }], leftover, hours, total,
+  //   capped, hoursOf (of each step), used (Map: table id -> Set of the entries of a sequence used so far) }
+  let JOURNEY = null;
   // kept as the play state is: not when the page keeps that itself (onChange), nor with storageKey: false
   const travelKept = () => !OPT.onChange && OPT.storageKey !== false;
   function readTraveller() {
@@ -1102,6 +1113,8 @@ export function mount(element, options = {}) {
   const isRouted = (map, level) => !!ROUTE && ROUTE.map === map && levelKey(map, ROUTE.level) === levelKey(map, level);
   // the line, in the drawing about to be made (PROJ is the one of a round map), as SVG; nothing when no route is on this map
   const routeSvg = (map, level) => (isRouted(map, level) ? lineSvg(routeLine(PROJ?.map === map ? PROJ : null)) : "");
+  // the numbers of the encounters of the journey, over the line and the names
+  const routeMarks = (map, level) => (isRouted(map, level) && JOURNEY ? journeyMarks(PROJ?.map === map ? PROJ : null) : "");
   const routeCells = () => ROUTE.cells.map((c) => [c.x, c.y, c.shifted]);
   const routeLine = (proj) => (proj ? proj.line(routeCells()) : flatLine(routeCells(), SCENE_C));
 
@@ -1207,9 +1220,12 @@ export function mount(element, options = {}) {
     if (TRAVEL) LEVEL_VIEW.inside = TRAVEL.levelView; // what the panel changed to show its map goes back, before the party moves
     TRAVEL = null;
     ROUTE = null;
+    JOURNEY = null;
     ROOT.classList.remove("travelling");
     const panel = byId("travel");
     if (panel) panel.hidden = true;
+    const journey = byId("travel-journey");
+    if (journey) { journey.hidden = true; journey.innerHTML = ""; }
     byId("travel-btn")?.setAttribute("aria-expanded", "false");
   }
   function closeTravel() {
@@ -1235,6 +1251,12 @@ export function mount(element, options = {}) {
   // destination is new, so all of the route is brought into view
   function refreshTravel(fit) {
     if (!TRAVEL) return;
+    // a journey rolled is dropped by anything that changes: the destination, map, level or traveller
+    const had = !!JOURNEY;
+    JOURNEY = null;
+    TRAVEL.plan = null;
+    byId("travel-journey").hidden = true;
+    byId("travel-journey").innerHTML = "";
     const typed = typedTraveller();
     let route = null, html = "";
     if (typed.error) html = `<p class="travel-note travel-error">${esc(typed.error)}</p>`;
@@ -1250,19 +1272,109 @@ export function mount(element, options = {}) {
           const passed = placesPassed(route, (id) => { const o = get(id); return o && o.type === "location" && id !== route.map ? nameOf(o) : ""; });
           html = `<p class="travel-sub">${ends}</p><p class="travel-len">${esc(lengthText(route, t, ROOT.lang))}</p>`
             + (passed.length ? `<p class="travel-via">${esc(t("Passing: {0}", passed.slice(0, 12).join(", ") + (passed.length > 12 ? "…" : "")))}</p>` : "");
+          TRAVEL.plan = planOf(route);
+          html += encounterPlanHtml(TRAVEL.plan);
         }
       }
     }
     byId("travel-result").innerHTML = html;
     byId("travel-go").disabled = !route;
-    setRoute(route, fit);
+    byId("travel-go").textContent = t(TRAVEL.plan?.rolls.length ? "Set out" : "Go there");
+    setRoute(route, fit, had);
   }
-  // the line follows the route; it is drawn again only when the cells it goes through change
-  function setRoute(route, fit) {
+  // ---------- encounters on the way (SPEC §10.8 `travel`, §13.11, openworld-core 0.10) ----------
+  // The rolls a trip makes are known before it starts; "Set out" makes them (with the dice of options.random, else the
+  // browser's), and the panel and the line show the encounters. "Arrive" and "Stop here" keep what happened in the state
+  // of play: the leftover of the clock, and the entries of a sequence that were used. Closing keeps nothing.
+  const planOf = (route) => {
+    if (!canRoll(CORE)) return null;
+    const e = CORE.encounterRolls(route, { hoursADay: HOURS_A_DAY, leftover: PLAY.leftover || 0 });
+    return e ? { ...e, tabled: route.cells.slice(1).some((c) => CORE.travelTable(c.id)) } : null;
+  };
+  const cappedText = () => t("Only the first {0} rolls are shown.", MAX_ROLLS.toLocaleString(ROOT.lang));
+  // what the trip brings, under its length: nothing when no place on the way has a table
+  function encounterPlanHtml(plan) {
+    if (!plan?.tabled) return "";
+    const text = plan.total ? previewText(plan.rolls, plan.total, nameOf, t, ROOT.lang) : t("No encounter roll on this trip");
+    return `<p class="travel-odds">${esc(text)}</p>${plan.capped ? `<p class="travel-note">${esc(cappedText())}</p>` : ""}`;
+  }
+  const seqUsed = (table) => (table.entries || []).flatMap((e, i) => (flagged(`${table.id}:seq:${i}`) ? [i] : []));
+  function setOut() {
+    const plan = TRAVEL?.plan;
+    if (!plan?.rolls.length || !ROUTE) return;
+    const used = new Map(), random = typeof OPT.random === "function" ? OPT.random : cryptoRandom;
+    // the entries of a sequence used so far: those ticked, then those this journey has given
+    const usedOf = (table) => { if (!used.has(table.id ?? table)) used.set(table.id ?? table, new Set(seqUsed(table))); return used.get(table.id ?? table); };
+    const results = rollJourney(plan.rolls, CORE.rollTable, random, usedOf);
+    JOURNEY = { route: ROUTE, results, leftover: plan.leftover, total: plan.total, capped: plan.capped, hoursOf: ROUTE.cells.map((c) => c.days * HOURS_A_DAY),
+      happened: results.reduce((n, r) => n + (r.n ? 1 : 0), 0) };
+    const box = byId("travel-journey");
+    box.hidden = false;
+    box.innerHTML = journeyHtml();
+    byId("travel-go").textContent = t("Arrive");
+    redrawPlans();
+    // the outcome is read where the focus goes; the buttons that were there have changed meaning
+    byId("travel-summary").focus();
+  }
+  const placeOf = (r) => { const h = get(r.location); return nameOf(h && r.location !== JOURNEY.route.map ? h : get(r.table.parent) ?? get(JOURNEY.route.map)); };
+  function journeyEntry(e) {
+    const mob = e?.mob ? get(e.mob) : null;
+    const creatures = mob ? (mob.creatures || []).slice(0, 6).map((c) => `${esc(c.count || 1)} × ${esc(clip(c.name, 40))}`).join(", ") : "";
+    const link = mob ? `<button type="button" class="link" data-creature="${esc(mob.id)}">${esc(clip(nameOf(mob), 80))}</button>${creatures ? ` (${creatures})` : ""}` : "";
+    return [link, e?.text ? inline(clip(e.text)) : ""].filter(Boolean).join(" · ");
+  }
+  function journeyHtml() {
+    const J = JOURNEY, items = J.results.flatMap(({ roll, result, n }, i) => (n ? [`<li class="enc">
+      <div class="enc-head"><span class="enc-n">${n}</span> ${esc(t("after {0}", timeText(roll.hour / HOURS_A_DAY, t, ROOT.lang)))} · ${esc(clip(placeOf(roll), 80))} · <i>${esc(clip(nameOf(roll.table), 80))}</i></div>
+      <div class="enc-text">${journeyEntry(result.entry)}</div>
+      <button class="btn enc-stop" type="button" data-travel-stop="${i}">${esc(t("Stop here"))}</button></li>`] : []));
+    return `<p id="travel-summary" class="travel-len" tabindex="-1">${esc(summaryText(J.results.length, J.happened, ROOT.lang, t))}</p>${J.capped ? `<p class="travel-note">${esc(cappedText())}</p>` : ""}
+      ${items.length ? `<ul class="travel-enc" aria-label="${esc(t("Encounters"))}">${items.join("")}</ul>` : ""}`;
+  }
+  // the numbers of the encounters, over the line: where the journey was at the hour of each
+  function journeyMarks(proj) {
+    const cells = routeCells(), whole = proj?.sf.form === "sphere" ? 7 : 2, marks = [];
+    const lineOf = (pair) => (proj ? proj.line(pair) : flatLine(pair, SCENE_C));
+    for (const { roll, n } of JOURNEY.results) {
+      if (!n) continue;
+      const share = shareOfStep(JOURNEY.hoursOf, roll.step, roll.hour);
+      for (const spot of spotsAlong(lineOf([cells[roll.step - 1], cells[roll.step]]), share, whole)) marks.push({ n, ...spot });
+    }
+    // the two ends of the line, in sight: [point, -1 for the start, 1 for the end]
+    const ends = routeLine(proj).flatMap((c) => [c.start && [c.start, -1], c.end && [c.end, 1]]).filter(Boolean);
+    return marksSvg(marks, ends);
+  }
+  // what happened is kept in the state of play, then the party goes; `index`: the encounter it stops at, or -1 to arrive
+  function finishJourney(index) {
+    const J = JOURNEY, T = TRAVEL;
+    if (!J || !T || !T.to) return;
+    const upTo = index < 0 ? J.results.length - 1 : index;
+    J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
+    const leftover = index < 0 ? cleanLeftover(J.leftover) : 0; // stopping: the clock has just rolled
+    if (leftover) PLAY.leftover = leftover; else delete PLAY.leftover;
+    savePlay();
+    const to = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
+    settle(to);
+  }
+  // the party goes to a place; when it is where it is, the panel closes
+  function settle(to) {
+    if (to === HERE) return closeTravel();
+    refreshTravel(false); // while a question is asked (several ways), the panel is as before, with the clock as it now is
+    arrive(to);
+  }
+  function showCreature(id) {
+    const o = get(id);
+    if (!o) return;
+    const dlg = byId("handout");
+    dlg.querySelector(".handout-body").innerHTML = `<div class="creature-card">${renderObject(o)}</div>`;
+    dlg.showModal();
+  }
+  // the line follows the route; it is drawn again only when the cells it goes through change (or `again`: a journey was dropped)
+  function setRoute(route, fit, again) {
     const key = (r) => (r ? `${r.map}|${r.level}|${r.cells.map((c) => `${c.x},${c.y}`).join(";")}` : "");
     const same = key(route) === key(ROUTE);
     ROUTE = route;
-    if (!same) redrawPlans();
+    if (!same || again) redrawPlans();
     if (route && (fit || !same)) showRoute();
   }
   // all of the route in view when the map allows: the view moves, and zooms out, only as far as it must
@@ -1294,6 +1406,14 @@ export function mount(element, options = {}) {
     SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     SCENE.home = false;
     fitScene();
+  }
+  // the main button: with rolls on the way, "Set out", then "Arrive"; else "Go there", which keeps the clock as it ends
+  function goTravel() {
+    if (!TRAVEL?.to) return;
+    if (JOURNEY) return finishJourney(-1);
+    if (TRAVEL.plan?.rolls.length) return setOut();
+    if (TRAVEL.plan) { if (TRAVEL.plan.leftover) PLAY.leftover = cleanLeftover(TRAVEL.plan.leftover); else delete PLAY.leftover; savePlay(); }
+    arrive(TRAVEL.to);
   }
   // a place picked on the map: the one of the destinations it is, or is in
   function travelTarget(id) {
@@ -1659,7 +1779,7 @@ export function mount(element, options = {}) {
         body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}
+        <g class="here-room">${here.body}</g>${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
         ${isPart(loc) || here.hidden ? "" : hereLabel(loc, here, C)}
         ${groupLabelSvg([...around, { r: loc, g: here }].filter((x) => !x.g.hidden))}`,
         marks: `${outside.map(({ r, g }) => siteMark(r, g)).join("")}${around.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, mapIdOf(loc)) + pinMarks(r, g.centre)).join("")}${here.hidden ? "" : sceneMarks(loc, here) + pinMarks(loc, here.centre)}${apartDots([{ r: loc, g: here }, ...around, ...outside].filter((x) => !x.g.hidden))}`,
@@ -1730,7 +1850,7 @@ export function mount(element, options = {}) {
         body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
-        ${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
+        ${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
         marks: `${parts.filter((x) => !x.g.hidden).map(({ r, g }) => siteMark(r, g) + farMarks(r, g, loc.id) + pinMarks(r, g.centre)).join("")}${pinMarks(loc, full ? [full.cx, full.cy] : [0, 0], true)}${apartDots(parts.filter((x) => !x.g.hidden))}`,
       };
     };
@@ -2861,7 +2981,11 @@ export function mount(element, options = {}) {
   });
   on(ROOT, "click", (ev) => {
     if (ev.target.closest("[data-travel-close]")) return closeTravel();
-    if (ev.target.closest("[data-travel-go]")) { if (TRAVEL?.to) arrive(TRAVEL.to); return; }
+    if (ev.target.closest("[data-travel-go]")) return goTravel();
+    const stop = ev.target.closest("[data-travel-stop]");
+    if (stop) return finishJourney(Number(stop.dataset.travelStop));
+    const cr = ev.target.closest("[data-creature]");
+    if (cr) return showCreature(cr.dataset.creature);
     if (ev.target.closest("#travel-btn")) return TRAVEL ? closeTravel() : openTravel();
     // with the travel panel open, a place clicked on the map is the destination, and the party stays (a drag never gets here)
     const pick = TRAVEL && ev.target.closest("#plan [data-go]");
@@ -2889,9 +3013,10 @@ export function mount(element, options = {}) {
       rs.closest("details").open = false;
       if (!confirm(t(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?"))) return;
       VISITED.clear();
-      if (all) PLAY.flags = {};
+      if (all) { PLAY.flags = {}; delete PLAY.leftover; }
       savePlay();
       redrawPlans();
+      if (TRAVEL) refreshTravel(false); // the clock and the entries used have changed
       return route();
     }
     const mk = ev.target.closest(".mk[data-mark]");
@@ -3007,6 +3132,7 @@ export function mount(element, options = {}) {
       VISITED = new Set(PLAY.visited);
       byId("game").checked = !!PLAY.game;
       redrawPlans();
+      if (TRAVEL) refreshTravel(false);
       route();
     },
     /** replaces the pins: [{ location, label, title }] */
