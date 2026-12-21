@@ -124,6 +124,12 @@ v.update({ world, state, here });                              // later, in plac
   goes freely among the known places and shows a "Back to the party" button when it looks elsewhere. `update` keeps zoom, turn, scroll and open
   cards when the party stays where it was, and goes to `here` (with the usual movement) when the party moved or the place looked at is gone.
   Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
+- `browse: false` (with `player: true`; default `true`) keeps the screen on the party's place, for a shared table screen or the players' phones:
+  `mount(el, { player: true, browse: false, world, state, here })`. The players drag, zoom, turn the view and open cards, but nothing they
+  click goes to another place (a room around, an exit, a marker of another room, an "Unexplored" exit: the hover box still shows). There is no
+  "Places" button, no "Go to a place…", no "Back to the party", the path at the top is plain text, the levels of a plan (other rooms) are not
+  offered, and `#id`, Back and Forward do not move the view; the viewer touches neither the address nor `document.title`.
+  `update({ world, state, here })` is the only way the view moves (the usual movement, keeping zoom and turn when the party stays).
 - Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.
 - `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, saying what the players will see once the party is in the place shown (core's `playersSee` with `assume`); ticking writes `<id>:shown`. Turning sharing on turns game mode on; it never moves the party: with a `party` the view goes there and nothing is marked, and only without one does the place shown become the party's. With `sharing: true` at mount (a share resumed) game mode stays as saved, and in game mode the page opens on the party's place whatever the address says. Opening the page, `setState`, a reset and ticking game mode back on while sharing mark nothing and never move the party; only the DM going somewhere in game mode does. A reset also clears `party`.

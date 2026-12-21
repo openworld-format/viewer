@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.19.0 — unreleased
+
+- **`browse: false`** (a mount option, only with `player: true`; default `true`, with which nothing changes): a player's screen that stays on the party's place, for a shared table screen or players' phones. The players still drag, zoom (wheel, pinch, + and −), turn the view and open cards, but nothing takes the view to another place: a click on another room, a place drawn around it, an exit, a marker in another room or an "Unexplored" exit does nothing (the hover box still shows), and so does Enter on it. There is no "Places" button and no "Go to a place…" search, the path at the top and the other links to places are plain text, there is no "Back to the party", and the levels of a plan (which are other rooms) are not offered. The address (`#id`, Back, Forward) does not move the view, and the viewer leaves the address and `document.title` alone. `viewer.update({ world, state, here })` still moves the view when the party moves, as usual, and keeps zoom and turn when it stays.
 ## 0.18.0 — 2026-12-21
 
 Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`, the boxes "Players see this"); with 0.10 they are absent.
