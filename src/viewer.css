@@ -721,7 +721,7 @@
     background: var(--accent); color: var(--panel); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
   }
   .to-party[hidden] { display: none; }
-  &.player .crumbbar { flex-wrap: wrap; row-gap: 4px; }
+  &.player .crumbbar { flex-wrap: wrap; row-gap: 4px; padding-bottom: 8px; }
   &.player .breadcrumb { flex-basis: 12em; }
   @media (max-width: 600px) { .to-party { order: 5; } }
   .to-party .icon { width: 15px; height: 15px; }
