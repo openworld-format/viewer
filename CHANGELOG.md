@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.19.0 — unreleased
+## 0.19.0 — 2026-12-21
 
 - **"Go to a place…" with places of the same name**: each can be chosen. A name that several places share is offered with what contains it ("Cellar (Upper caves)"), with its whole path or its id if that is still not enough, and the bare shared name is no longer offered. A name a place really has ("Cellar (Upper caves)") is never taken from it. Typing the shared name and leaving the field goes nowhere (it used to go to the first) and says, in the field's tooltip, to choose one from the list.
 - **Travel and Light together**: with both panels open they no longer cover each other. On a window of 1180 px or more Light stands to the left of Travel; on a narrower one they share the height of the plan (each scrolls inside itself). On a phone the Light button sits under the Travel button on the plan (it was at the foot of the page, under the open panel's buttons, and could not be reached after opening Travel, and, while a panel is open, both buttons stay sticky on the corner of the plan, which itself stays in sight (a little shorter while both are open). On a wide window a panel never reaches the other's button (Travel stops above the Light button, Light below the Travel button).
