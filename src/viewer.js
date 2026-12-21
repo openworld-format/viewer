@@ -1628,6 +1628,13 @@ export function mount(element, options = {}) {
   }
   // the party goes, and what happened is kept in the state of play once it has moved; `index`: the encounter it stops at, or -1 to arrive
   let TRIP_END = -1e9; // when a trip last ended (performance.now)
+  // the places of a route's cells that a trip passed are visited, in game mode (hubs and groups are never visited as such)
+  function markPassed(cells) {
+    if (!PLAY.game || PLAYER) return;
+    let any = false;
+    for (const c of cells) { const o = get(c.id); if (o && o.type === "location" && !isHub(o) && !isGroup(o) && !VISITED.has(o.id)) { VISITED.add(o.id); any = true; } }
+    if (any) savePlay();
+  }
   function finishJourney(index) {
     const J = JOURNEY, T = TRAVEL;
     if (!J || !T || !T.to) return;
@@ -1637,10 +1644,7 @@ export function mount(element, options = {}) {
     const apply = () => {
       J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
       // the places the journey passed, up to where it stops, are visited (game mode)
-      if (PLAY.game) {
-        const stopAt = index < 0 ? J.route.cells.length - 1 : J.results[index].roll.step;
-        for (const c of J.route.cells.slice(0, stopAt + 1)) { const o = get(c.id); if (o && o.type === "location" && !isHub(o) && !isGroup(o)) VISITED.add(o.id); }
-      }
+      markPassed(J.route.cells.slice(0, (index < 0 ? J.route.cells.length - 1 : J.results[index].roll.step) + 1));
       setLeftover(leftover);
     };
     const place = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
@@ -1708,7 +1712,8 @@ export function mount(element, options = {}) {
     if (TRAVEL.plan?.rolls.length) return setOut();
     const left = TRAVEL.plan ? cleanLeftover(TRAVEL.plan.leftover) : null;
     TRIP_END = performance.now();
-    if (left !== null) COMMIT = { apply: () => setLeftover(left), moving: false };
+    const cells = ROUTE?.cells || [];
+    if (left !== null || cells.length) COMMIT = { apply: () => { markPassed(cells); if (left !== null) setLeftover(left); }, moving: false };
     arrive(TRAVEL.to);
   }
   // a place picked on the map: the one of the destinations it is, or is in
