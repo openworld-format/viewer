@@ -175,7 +175,7 @@ export function rgbOf(css, fallback) {
   c.fillStyle = String(css || "").trim() || "#010203";
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c.fillStyle);
   if (!m || (m[1] === "01" && m[2] === "02" && m[3] === "03" && css !== "#010203")) return fallback;
-  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+  return [Number.parseInt(m[1], 16), Number.parseInt(m[2], 16), Number.parseInt(m[3], 16)];
 }
 
 /** a short key for a long string (the known cells): cheap, and enough to tell two drawings apart */
