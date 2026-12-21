@@ -7,6 +7,7 @@ const fr = {
   // header, toolbar
   Home: "Accueil", View: "Vue", Map: "Carte",
   "Go to a place…": "Aller à un lieu…",
+  "Several places have this name: choose one from the list.": "Plusieurs lieux portent ce nom : choisissez-en un dans la liste.",
   "In game mode, every place you go to is marked as visited": "En mode jeu, chaque lieu où tu vas est noté comme visité",
   "Game mode": "Mode jeu", "Open a file": "Ouvrir un fichier", Menu: "Menu",
   "Reset visited places": "Oublier les lieux visités",

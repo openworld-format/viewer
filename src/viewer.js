@@ -158,16 +158,16 @@ function template(opts) {
   const actions = (opts.actions || []).map((a, i) => `<button class="btn" data-action="${i}">${esc(a.label)}</button>`).join("");
   return `<header class="topbar">
     <h1>${home}<span id="world-title">OpenWorld Viewer</span></h1>
-    <input id="jump" list="jump-list" placeholder="${t("Go to a place…")}" autocomplete="off">
-    <datalist id="jump-list"></datalist>
+    ${opts.browse === false ? "" : `<input id="jump" list="jump-list" placeholder="${t("Go to a place…")}" autocomplete="off">
+    <datalist id="jump-list"></datalist>`}
     ${opts.gameToggle === false ? `<input id="game" type="checkbox" hidden>` : `<label class="toggle" title="${t("In game mode, every place you go to is marked as visited")}">
       <input id="game" type="checkbox"> ${t("Game mode")}
     </label>`}
     ${opts.onOpenFile ? `<label class="btn">${t("Open a file")}<input data-file type="file" accept=".owf,.json,application/json" hidden></label>` : ""}
-    <details class="menu tree-menu">
+    ${opts.browse === false ? "" : `<details class="menu tree-menu">
       <summary class="btn" title="${t("Every place, and the places inside it")}">${t("Places")}</summary>
       <div class="menu-list tree-list"><nav id="tree" aria-label="${t("Places")}"></nav></div>
-    </details>
+    </details>`}
     ${opts.player && !actions ? "" : `<details class="menu">
       <summary class="btn">${t("Menu")}</summary>
       <div class="menu-list">
@@ -321,6 +321,9 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   home         { href, label, title }: a link before the world's title, back to the host's page
  *   actions      [{ label, onSelect }]: more entries at the end of the Menu
  *   onOpenFile   (file) => {}: shows an "Open a file" button and accepts dropped files
+ *   player       true: a player's screen (see the README)
+ *   browse       false (only with player: true): the players' view stays on `here`; they look around it but cannot go to another place
+ *                (default true). `update({ world, state, here })` still moves it when the party moves
  *   setTitle     false: leave document.title alone (default: the place or scene shown)
  *   random       () => number in [0, 1): the dice for the random encounters of a journey ("Set out"). Default: the
  *                browser's crypto.getRandomValues. Give your own to roll the same dice every time (tests)
@@ -331,6 +334,8 @@ export function mount(element, options = {}) {
   if (!ROOT) throw new Error("OpenWorldViewer.mount: no element to draw into.");
   // a player's own screen (OPT.player): it reads what core's playerView gives, changes nothing, and stands beside any other viewer
   const PLAYER = options.player === true;
+  // a player's screen that stays on the party's place: nothing the players do takes the view elsewhere (only `update` does)
+  const STAY = PLAYER && options.browse === false;
   if (CURRENT && !PLAYER) CURRENT.destroy();
   const OPT = { ...options };
   if (PLAYER) { OPT.gameToggle = false; OPT.onOpenFile = null; OPT.onChange = null; OPT.storageKey = false; }
@@ -341,13 +346,14 @@ export function mount(element, options = {}) {
   MOUNTED.get(ROOT)?.destroy(); // the same element mounted again: the viewer in it goes first (a player's screen is not the page's one viewer)
   ROOT.classList.add("owv", "owm");
   ROOT.classList.toggle("player", PLAYER);
+  ROOT.classList.toggle("stay", STAY);
   ROOT.lang = t("en");
   // the headings the stylesheet writes itself
   for (const [k, v] of [["read", "Read aloud"], ["notes", "DM notes"], ["then", "Then appears"]]) ROOT.style.setProperty(`--owv-t-${k}`, JSON.stringify(t(v)));
-  ROOT.innerHTML = template({ ...OPT, player: PLAYER });
+  ROOT.innerHTML = template({ ...OPT, player: PLAYER, browse: !STAY });
   ROOT.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
   const byId = (id) => ROOT.querySelector(`#${id}`);
-  const setTitle = (t) => { if (OPT.setTitle !== false) document.title = t; };
+  const setTitle = (t) => { if (OPT.setTitle !== false && !STAY) document.title = t; };
   const CLEANUP = [];
   const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); CLEANUP.push(() => target.removeEventListener(type, fn, opts)); };
 
@@ -600,7 +606,19 @@ export function mount(element, options = {}) {
 
   // a shell you can only be inside one of: access: passages, with locations inside
   const isHub = (o) => o?.access === "passages" && kids(o.id).some((c) => c.type === "location");
-  const goLink = (id, label) => `<button class="link" data-go="${esc(id)}">${esc(label ?? partLabel(get(id)))}</button>`;
+  const goLink = (id, label) => (STAY ? `<span class="link">${esc(label ?? partLabel(get(id)))}</span>` : `<button class="link" data-go="${esc(id)}">${esc(label ?? partLabel(get(id)))}</button>`);
+  // a screen that stays on the party's place: the buttons that would go to another place become plain text (those on the plan stay
+  // buttons, they show their hover box, and a click on them goes nowhere)
+  function plainLinks(el) {
+    if (!STAY || !el) return;
+    el.querySelectorAll("button[data-go]").forEach((b) => {
+      if (b.dataset.focus && b.dataset.go === HERE) return; // a thing in the place shown: its card opens
+      const s = document.createElement("span");
+      s.className = b.className;
+      s.innerHTML = b.innerHTML;
+      b.replaceWith(s);
+    });
+  }
 
   // ---------- play state ----------
   // Kept by the host page (options.state and onChange), or else in this browser (localStorage), per
@@ -1682,6 +1700,7 @@ export function mount(element, options = {}) {
     const dlg = byId("handout");
     dlg.setAttribute("aria-label", nameOf(o));
     dlg.querySelector(".handout-body").innerHTML = `<div class="creature-card">${renderObject(o)}</div>`;
+    plainLinks(dlg.querySelector(".handout-body"));
     dlg.showModal();
   }
   // the line follows the route; it is drawn again only when the cells it goes through change (or `again`: a journey was dropped)
@@ -1975,7 +1994,7 @@ export function mount(element, options = {}) {
     let P = null, current = null;
     if (SCENE.kind === "plan") { const r = get(SCENE.loc); if (r?.origin && levelsOf(mapIdOf(r))) { P = mapIdOf(r); current = r.level; } }
     else if (SCENE.kind === "inside" && levelsOf(SCENE.loc)) { P = SCENE.loc; current = LEVEL_VIEW.inside.get(P) ?? startLevel(P); }
-    if (!P) { nav.hidden = true; nav.innerHTML = ""; return; }
+    if (!P || (STAY && SCENE.kind === "plan")) { nav.hidden = true; nav.innerHTML = ""; return; } // on a plan a level is another room
     nav.hidden = false;
     nav.dataset.place = P;
     nav.innerHTML = `<div class="levels-title">${t("Levels")}</div>
@@ -2792,7 +2811,7 @@ export function mount(element, options = {}) {
 
   function setItem(el, open) {
     const body = el.querySelector(".item-body");
-    if (open && !body.innerHTML) { body.innerHTML = itemBody(el.dataset.item); body.querySelectorAll("ol.seq").forEach(markNext); }
+    if (open && !body.innerHTML) { body.innerHTML = itemBody(el.dataset.item); body.querySelectorAll("ol.seq").forEach(markNext); plainLinks(body); }
     body.hidden = !open;
     el.classList.toggle("open", open);
     el.querySelector(".item-toggle").setAttribute("aria-expanded", String(open));
@@ -2932,12 +2951,14 @@ export function mount(element, options = {}) {
     byId("detail").innerHTML = onPlan.length
       ? `<h3>${t(planned ? "On the plan" : "Here")}</h3><p class="detail-hint">${t(planned ? "Click a marker to open its card." : "Click a line to open its card.")}</p>${groups(onPlan)}`
       : `<p class="detail-hint">${t(planned ? "Nothing is placed on this plan." : "Nothing here.")}</p>`;
+    plainLinks(side);
+    plainLinks(byId("detail"));
     HL = null;
     // with the travel panel open on a map the party's place is not drawn on, the plan area keeps showing that map
     if (!(TRAVEL?.borrowed && renderTravelMap())) renderPlan(loc);
     updateTravelButton();
     updateLight();
-    byId("to-party").hidden = !(partyOf() && locId !== partyOf());
+    byId("to-party").hidden = STAY || !(partyOf() && locId !== partyOf());
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -3062,6 +3083,8 @@ export function mount(element, options = {}) {
 
   let SET_HASH = null; // the address as this viewer last set it
   function go(locId, focusId) {
+    // staying on the party's place: a thing in this place may be shown (its card opens), nowhere else is gone to
+    if (STAY) return void (locId === HERE && focusId && view(HERE, focusId));
     if (PLAYER) return playerGo(locId, focusId);
     const hash = `#${encodeURIComponent(locId)}${focusId ? `/${encodeURIComponent(focusId)}` : ""}`;
     SET_HASH = hash;
@@ -3381,6 +3404,7 @@ export function mount(element, options = {}) {
   }
 
   // reads a world into the viewer's indexes and the lists around the plan; the state of play and the place shown are the caller's
+  let JUMP_SHARED = new Set(); // the names more than one place has
   function setWorld(given) {
     // where a place is on its map: two whole numbers, or it is not placed (they go into the drawing as they are)
     const placed = (o) => Number.isInteger(o.origin?.x) && Number.isInteger(o.origin?.y);
@@ -3395,9 +3419,32 @@ export function mount(element, options = {}) {
     WHERE.clear();
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template && !(PLAYER && o.unknown === true));
-    byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
-    byId("jump-list").innerHTML = locs
-      .map((l) => `<option value="${esc(partLabel(l))}" data-id="${esc(l.id)}">${esc(ancestors(l.id).map(nameOf).join(" › "))}</option>`).join("");
+    if (!STAY) {
+      byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
+      // each place can be chosen: a name shared by several places is offered with what contains it ("Cellar (The Inn)"), then with its
+      // whole path, then with its id, until each is its own and clashes with no name a place really has ("Cellar (Inn)" included);
+      // the plain shared name is not offered, so it never picks one of them
+      const names = locs.map((l) => ({ l, path: ancestors(l.id).map(nameOf), value: partLabel(l) }));
+      const count = new Map();
+      for (const x of names) count.set(x.value, (count.get(x.value) || 0) + 1);
+      const taken = new Set(names.filter((x) => count.get(x.value) === 1).map((x) => x.value));
+      let pending = names.filter((x) => count.get(x.value) > 1);
+      const stages = [(x) => `${partLabel(x.l)} (${x.path.at(-1) ?? x.l.id})`, (x) => `${partLabel(x.l)} (${[...x.path, x.l.id].join(" › ")})`, (x) => `${partLabel(x.l)} [${x.l.id}]`];
+      for (const how of stages) {
+        const tries = new Map();
+        for (const x of pending) tries.set(how(x), (tries.get(how(x)) || 0) + 1);
+        pending = pending.filter((x) => {
+          const v = how(x);
+          if (tries.get(v) > 1 || taken.has(v)) return true;
+          taken.add(v);
+          x.value = v;
+          return false;
+        });
+      }
+      JUMP_SHARED = new Set(locs.map(partLabel).filter((v, i, all) => all.indexOf(v) !== all.lastIndexOf(v)));
+      byId("jump-list").innerHTML = names
+        .map((x) => `<option value="${esc(x.value)}" data-id="${esc(x.l.id)}">${esc(x.path.join(" › "))}</option>`).join("");
+    }
     // the place to open, unless the address names one. A world whose top place is only a shell
     // (access: passages) with an entry opens there: no one is ever in the shell itself (§7.2).
   }
@@ -3484,6 +3531,7 @@ export function mount(element, options = {}) {
     const gt = ev.target.closest("[data-go]");
     if (gt) {
       ev.preventDefault();
+      if (STAY) return go(gt.dataset.go, gt.dataset.focus); // go() only lets a thing in the place shown through
       gt.closest(".tree-menu")?.removeAttribute("open");
       if (isUnknown(gt.dataset.go)) return; // unexplored: the way is shown, not taken
       if (gt.dataset.via) goThrough(gt.dataset.via, gt.dataset.go, gt.dataset.focus);
@@ -3492,7 +3540,7 @@ export function mount(element, options = {}) {
       else go(gt.dataset.go, gt.dataset.focus);
     }
   });
-  if (PLAYER) on(window, "popstate", (ev) => { if (W) view(shownPlace(ev.state?.owvPlayer ?? PARTY)); });
+  if (STAY) { /* the address and Back do not move the view */ } else if (PLAYER) on(window, "popstate", (ev) => { if (W) view(shownPlace(ev.state?.owvPlayer ?? PARTY)); });
   else on(window, "hashchange", route);
   // a question asked on the way ("Which way?", an obstacle) closed with Escape or Cancel: the trip did not happen
   for (const id of ["way-pick", "pass-warn"]) on(byId(id), "close", () => { if (!byId(id).dataset.chosen) COMMIT = null; delete byId(id).dataset.chosen; });
@@ -3539,7 +3587,9 @@ export function mount(element, options = {}) {
     }
     if (ev.target.id === "jump") {
       const opt = [...byId("jump-list").options].find((o) => o.value === ev.target.value);
-      if (opt) { go(opt.dataset.id); ev.target.value = ""; ev.target.blur(); }
+      if (opt) { ev.target.title = ""; go(opt.dataset.id); ev.target.value = ""; ev.target.blur(); }
+      // a name several places share goes nowhere on its own: the list offers each with what contains it
+      else ev.target.title = JUMP_SHARED.has(ev.target.value) ? t("Several places have this name: choose one from the list.") : "";
       return;
     }
     const file = ev.target.closest("[data-file]");
@@ -3653,7 +3703,7 @@ export function mount(element, options = {}) {
     destroy() {
       CLEANUP.splice(0).forEach((f) => f());
       ROOT.innerHTML = "";
-      ROOT.classList.remove("owv", "player", "dragging", "lighting", "travelling");
+      ROOT.classList.remove("owv", "player", "stay", "dragging", "lighting", "travelling");
       delete ROOT.dataset.view;
       if (CURRENT === api) CURRENT = null;
       if (MOUNTED.get(ROOT) === api) MOUNTED.delete(ROOT);
