@@ -3422,12 +3422,24 @@ export function mount(element, options = {}) {
     if (!STAY) {
       byId("tree").innerHTML = `<ul>${treeHtml(W.root.id)}</ul>`;
       // each place can be chosen: a name shared by several places is offered with what contains it ("Cellar (The Inn)"), then with its
-      // whole path, then with its id, until each is its own; the plain shared name is not offered, so it never picks one of them
+      // whole path, then with its id, until each is its own and clashes with no name a place really has ("Cellar (Inn)" included);
+      // the plain shared name is not offered, so it never picks one of them
       const names = locs.map((l) => ({ l, path: ancestors(l.id).map(nameOf), value: partLabel(l) }));
-      const shared = (list) => { const n = new Map(); for (const x of list) n.set(x.value, (n.get(x.value) || 0) + 1); return (x) => n.get(x.value) > 1; };
-      for (const how of [(x) => `${partLabel(x.l)} (${x.path.at(-1) ?? ""})`, (x) => `${partLabel(x.l)} (${x.path.join(" › ")})`, (x) => `${partLabel(x.l)} (${x.path.join(" › ")} · ${x.l.id})`]) {
-        const dup = shared(names);
-        for (const x of names) if (dup(x)) x.value = how(x);
+      const count = new Map();
+      for (const x of names) count.set(x.value, (count.get(x.value) || 0) + 1);
+      const taken = new Set(names.filter((x) => count.get(x.value) === 1).map((x) => x.value));
+      let pending = names.filter((x) => count.get(x.value) > 1);
+      const stages = [(x) => `${partLabel(x.l)} (${x.path.at(-1) ?? x.l.id})`, (x) => `${partLabel(x.l)} (${[...x.path, x.l.id].join(" › ")})`, (x) => `${partLabel(x.l)} [${x.l.id}]`];
+      for (const how of stages) {
+        const tries = new Map();
+        for (const x of pending) tries.set(how(x), (tries.get(how(x)) || 0) + 1);
+        pending = pending.filter((x) => {
+          const v = how(x);
+          if (tries.get(v) > 1 || taken.has(v)) return true;
+          taken.add(v);
+          x.value = v;
+          return false;
+        });
       }
       JUMP_SHARED = new Set(locs.map(partLabel).filter((v, i, all) => all.indexOf(v) !== all.lastIndexOf(v)));
       byId("jump-list").innerHTML = names
@@ -3691,7 +3703,7 @@ export function mount(element, options = {}) {
     destroy() {
       CLEANUP.splice(0).forEach((f) => f());
       ROOT.innerHTML = "";
-      ROOT.classList.remove("owv", "player", "dragging", "lighting", "travelling");
+      ROOT.classList.remove("owv", "player", "stay", "dragging", "lighting", "travelling");
       delete ROOT.dataset.view;
       if (CURRENT === api) CURRENT = null;
       if (MOUNTED.get(ROOT) === api) MOUNTED.delete(ROOT);

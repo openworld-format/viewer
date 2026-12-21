@@ -129,6 +129,7 @@ v.update({ world, state, here });                              // later, in plac
   click goes to another place (a room around, an exit, a marker of another room, an "Unexplored" exit: the hover box still shows). There is no
   "Places" button, no "Go to a place…", no "Back to the party", the path at the top is plain text, the levels of a plan (other rooms) are not
   offered, and `#id`, Back and Forward do not move the view; the viewer touches neither the address nor `document.title`.
+  `viewer.go()` only opens a card in the place shown (`go(here, thingId)`); to another place it does nothing.
   `update({ world, state, here })` is the only way the view moves (the usual movement, keeping zoom and turn when the party stays).
 - Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.

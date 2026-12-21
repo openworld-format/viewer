@@ -602,7 +602,7 @@
   .travel-btn:hover, .travel-btn[aria-expanded="true"], .light-btn:hover, .light-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
   .light-btn .icon, .travel-btn .icon { width: 17px; height: 17px; }
   .travel, .light {
-    position: absolute; z-index: 27; top: 50px; right: calc(max(20%, 230px) + 10px); width: min(320px, calc(100% - 20px)); max-height: calc(100% - 60px); overflow-y: auto;
+    position: absolute; z-index: 27; top: 50px; right: calc(max(20%, 230px) + 10px); width: min(320px, calc(100% - 20px)); max-height: calc(100% - 110px); /* leaves the other panel's button free: Light below, Travel above */ overflow-y: auto;
     padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 13px;
   }
   .light { top: auto; bottom: 50px; right: calc(max(20%, 230px) + 10px); width: min(300px, calc(100% - 20px)); }
@@ -682,7 +682,7 @@
     &.travelling.lighting .light { max-height: calc(50% - 55px); overflow-y: auto; }
   }
   @media (min-width: 1180px) {
-    &.travelling.lighting .travel, &.travelling.lighting .light { max-height: calc(100% - 60px); }
+    &.travelling.lighting .travel, &.travelling.lighting .light { max-height: calc(100% - 110px); }
     &.travelling.lighting .light { right: calc(max(20%, 230px) + 340px); }
   }
 
@@ -702,11 +702,18 @@
     .travel-btn { right: 10px; }
     /* under the Travel button, on the plan (at the bottom of the stage it would be out of sight, or under the open panel's buttons) */
     .light-btn { right: 10px; top: 52px; bottom: auto; }
-    &.travelling .travel-btn, &.travelling .light-btn, &.lighting .travel-btn, &.lighting .light-btn { z-index: 31; } /* over the plan, which stays in sight above the panels */
-    &.travelling.lighting .stage.planned .plan-area { height: 36vh; }
+    /* while a panel is open the plan is sticky above it (--plan-h high): the two buttons stay with it, sticky on the plan's top-right corner
+       (each a flow item that takes no room: its own height back as a negative margin, and the plan's height as the other) */
+    &.travelling, &.lighting { --plan-h: 42vh; }
+    &.travelling.lighting { --plan-h: 36vh; }
+    &.travelling .travel-btn, &.travelling .light-btn, &.lighting .travel-btn, &.lighting .light-btn {
+      position: sticky; z-index: 31; order: -2; align-self: flex-end; right: auto; bottom: auto; margin-right: 10px; margin-bottom: -32px; height: 32px; box-sizing: border-box;
+    }
+    &.travelling .light-btn, &.lighting .light-btn { top: 52px; margin-top: calc(52px - var(--plan-h)); }
+    &.travelling .travel-btn, &.lighting .travel-btn { top: 10px; margin-top: -42px; }
     .light { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* while the panel is open the plan stays in sight, above it, whatever the panel's length: the line and its numbers */
-    &.travelling .stage.planned .plan-area, &.lighting .stage.planned .plan-area { position: sticky; top: 0; z-index: 30; height: 42vh; background: var(--bg); border-bottom: 1px solid var(--line); }
+    &.travelling .stage.planned .plan-area, &.lighting .stage.planned .plan-area { position: sticky; top: 0; z-index: 30; height: var(--plan-h); background: var(--bg); border-bottom: 1px solid var(--line); }
     .travel-enc { max-height: 34vh; }
     .travel-journey #travel-summary { scroll-margin-top: 44vh; }
     .travel { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
@@ -770,6 +777,7 @@
 
 /* A player's screen that stays on the party's place (browse: false): nothing on it goes to another place, so nothing looks as if it did */
 .owv.stay .scene-svg .nb, .owv.stay .map-svg.is-plan .room-plan, .owv.stay .map-svg .stub, .owv.stay .map-svg .node { cursor: default; }
+.owv.stay #plan :is([data-go], [data-go] *), .owv.stay .marks > .pin, .owv.stay .site-mk { cursor: default; }
 .owv.stay span.link { color: inherit; }
 .owv.stay span.child { cursor: default; }
 .owv.stay span.child:hover { border-color: var(--line); }
