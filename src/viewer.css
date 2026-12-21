@@ -6,6 +6,7 @@
 .owv {
   & {
     --bg: #f4f1ea;
+    --fog: #d6dade; /* the fog on a player's plan: a hex colour */
     --panel: #fffdf8;
     --ink: #26221c;
     --quiet: #6e665a;
@@ -32,6 +33,7 @@
   @media (prefers-color-scheme: dark) {
     & {
       --bg: #17151a;
+      --fog: #2e2c36;
       --panel: #221f26;
       --ink: #ece7df;
       --quiet: #a39b8f;
@@ -432,6 +434,7 @@
   .scene-svg .here-room .c-floor { fill: var(--accent-soft); }
   /* a map that is a sphere, drawn as a globe (OWF 0.14) */
   .scene-svg .globe-back { fill: var(--panel); }
+  &.player .scene-svg .globe-back { fill: var(--fog); }
   .scene-svg.round .nb, .scene-svg.round .nb.unvisited { opacity: .72; }
   .scene-svg.round.inside-svg .nb, .scene-svg.round .nb.visited, .scene-svg.round .nb:hover, .scene-svg.round .nb.site { opacity: 1; }
   .scene-svg.round.inside-svg .nb:hover .c-floor { fill: var(--accent-soft); }
@@ -709,6 +712,30 @@
   .marks > .pin:hover, .marks > .pin:focus-visible { background: var(--panel); color: var(--accent); }
   .pin-demo { display: inline-flex; color: var(--accent); }
   .pin-demo .icon { width: 16px; height: 16px; }
+
+  /* A player's screen (mount with player: true) */
+  .share-note { margin: 0; font-size: 12px; color: var(--quiet); }
+  .share-note[hidden] { display: none; }
+  .to-party {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border: 2px solid var(--accent); border-radius: 16px;
+    background: var(--accent); color: var(--panel); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .to-party[hidden] { display: none; }
+  &.player .crumbbar { flex-wrap: wrap; row-gap: 4px; padding-bottom: 8px; }
+  &.player .breadcrumb { flex-basis: 12em; }
+  @media (max-width: 600px) { .to-party { order: 5; } }
+  .to-party .icon { width: 15px; height: 15px; }
+  .to-party:hover, .to-party:focus-visible { background: var(--panel); color: var(--accent); }
+  .map-svg .node.party rect { stroke: var(--accent); stroke-width: 3; }
+  .map-svg .stub.unexplored { opacity: .45; }
+  .scene-svg .fog { pointer-events: none; }
+  &.player .plan-area { background: var(--fog); } /* what shows through the soft edge of the fog is fog */
+  .scene-svg .fog-in { animation: owv-fog-in .8s ease-in-out; }
+  @keyframes owv-fog-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .scene-svg .fog-in { animation: none; } }
+  &.player .scene-svg .nb, &.player .scene-svg .nb.visited, &.player .scene-svg .nb.unvisited { opacity: .92; }
+  &.player .scene-svg .nb.visited .c-floor { fill: var(--panel); }
+  &.player .scene-svg .nb.visited .c-wall { stroke: var(--ink); stroke-width: 3px; }
 }
 
 @keyframes owv-flash { from { background: var(--accent-soft); } to { background: var(--panel); } }

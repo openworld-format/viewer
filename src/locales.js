@@ -141,6 +141,8 @@ const fr = {
   "The party sees by {0}: bright to {1}, dim to {2}.": "Le groupe voit à {0} : lumière vive jusqu’à {1}, faible jusqu’à {2}.", "Those with darkvision see to {0}.": "Ceux qui voient dans le noir voient jusqu’à {0}.",
   "Stop at {0}": "S’arrêter à {0}", "Stop: stay in {0}": "S’arrêter : rester à {0}", "Set out": "Se mettre en route", Arrive: "Arriver", "after {0}": "après {0}",
   "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
+  // a player's screen
+  Unexplored: "Inexploré", "Back to the party": "Retour au groupe", "The party": "Le groupe", "You carry": "Tu portes", "Players never see what is noted on a place that holds others.": "Les joueurs ne voient jamais ce qui est noté sur un lieu qui en contient d’autres.", "Defeated: the players see nothing of it.": "Vaincu : les joueurs n’en voient rien.", "The players cannot see this yet: it is inside something they have not found.": "Les joueurs ne peuvent pas encore voir ceci : c’est dans quelque chose qu’ils n’ont pas trouvé.", "This view could not be shown completely.": "Cette vue n’a pas pu être montrée en entier.", "Players see this": "Les joueurs voient ceci", "Sharing is on, so game mode is on: the party goes where you go.": "Le partage est actif, donc le mode jeu l’est aussi : le groupe va où tu vas.", "Hide this place from the players again": "Cacher de nouveau ce lieu aux joueurs",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };

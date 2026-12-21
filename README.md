@@ -105,6 +105,30 @@ const viewer = OpenWorldViewer.mount("#viewer", {
 });
 ```
 
+### Players' screens
+
+Needs openworld-core 0.11 or later (with an older core the player features are absent and the rest is unchanged). The DM's page
+passes `onPlay`, and sends `playerView` of it to each player's own device (through a server: that is the host's job):
+
+```js
+const { playerView } = OpenWorldViewer;                       // core's, exported by the bundle
+OpenWorldViewer.mount(el, { world, onPlay: ({ state, here }) => send(playerView(world, state, { here, rename })) });
+// on a player's device:
+const v = OpenWorldViewer.mount(el, { player: true, world, state, here });
+v.update({ world, state, here });                              // later, in place: no remount, no flash
+```
+
+- `onPlay({ state, here })` is called after mounting and after every change of the state or of the party's place; `here` is `state.party`.
+  Unlike `onChange` it does not take over the viewer's own storage. The party moves with the DM in game mode only (`party` in the state).
+- A player's screen (`player: true`) writes nothing (no `onChange`, no storage of play state), has no game mode, boxes, notes, DCs or Travel,
+  goes freely among the known places and shows a "Back to the party" button when it looks elsewhere. `update` keeps zoom, turn, scroll and open
+  cards when the party stays where it was, and goes to `here` (with the usual movement) when the party moved or the place looked at is gone.
+  Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
+- Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
+  sets its colour). It does not drift.
+- `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, saying what the players will see once the party is in the place shown (core's `playersSee` with `assume`); ticking writes `<id>:shown`. Turning sharing on turns game mode on; it never moves the party: with a `party` the view goes there and nothing is marked, and only without one does the place shown become the party's. With `sharing: true` at mount (a share resumed) game mode stays as saved, and in game mode the page opens on the party's place whatever the address says. Opening the page, `setState`, a reset and ticking game mode back on while sharing mark nothing and never move the party; only the DM going somewhere in game mode does. A reset also clears `party`.
+- The DM can hide a visited place again (the "visited" chip is a button; the party's own place can never be hidden). While sharing in game mode, Back, Forward and a typed address may take the party only to a place already visited; anywhere else the view goes to the party and nothing is marked.
+
 ### Look
 
 Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts on its element, so it does not reach the rest of your page. The colours are custom properties on `.owv`, in light and dark versions (`prefers-color-scheme`); override any of them:
