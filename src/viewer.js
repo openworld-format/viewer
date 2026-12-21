@@ -1170,6 +1170,7 @@ export function mount(element, options = {}) {
     const openAll = new Map();
     for (const g of geos) for (const [k, v] of g.open || []) openAll.set(k, (openAll.get(k) || "") + v);
     const openD = [...openAll.values()].join("");
+    const centres = geos.flatMap((g) => g.openC || []);
     if (!d && !openD) return "";
     const rgb = fogColour(), css = `rgb(${rgb.join(" ")})`;
     if (round?.globe) {
@@ -1180,10 +1181,10 @@ export function mount(element, options = {}) {
     }
     const pad = 3.2 * SCENE_C;
     const box = { x0: full.cx - full.w / 2 - pad, y0: full.cy - full.h / 2 - pad, x1: full.cx + full.w / 2 + pad, y1: full.cy + full.h / 2 + pad };
-    const key = `${keyOf(d)}|${keyOf(openD)}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
+    const key = `${keyOf(d)}|${keyOf(openD)}|${centres.length}|${rgb}|${[box.x0, box.y0, box.x1, box.y1].map(Math.round)}`;
     let img = FOGS.get(key);
     if (!img) {
-      img = { ...fogImage({ walled: d, open: openD, box, cell: SCENE_C, rgb }), css, rgb };
+      img = { ...fogImage({ walled: d, open: openD, centres, box, cell: SCENE_C, rgb }), css, rgb };
       FOGS.set(key, img);
       if (FOGS.size > 6) FOGS.delete(FOGS.keys().next().value);
     }
@@ -1778,7 +1779,7 @@ export function mount(element, options = {}) {
     };
     const floor = [], solid = [], walls = [], bounds = [], inner = [], doors = [], fl = [], lightCells = [];
     const closedDoors = [], leaves = [], secrets = [], knownD = []; // knownD: the cells of walled places, openD those of open ground by kind (colour), for the fog of a player's plan
-    const openRoom = PLAYER && !!CORE && !CORE.bounded(room.id), openD = new Map();
+    const openRoom = PLAYER && !!CORE && !CORE.bounded(room.id), openD = new Map(), openC = []; // openC: the centres of the open cells, which the fog never covers
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
     const edgesOf = new Map(); // glyph -> [[mx, my]] door edge midpoints
     const doorEdges = new Map(); // glyph -> [{ a, b, c }] its door edges, and the centre of each one's cell
@@ -1794,6 +1795,7 @@ export function mount(element, options = {}) {
     sh.rows.forEach((r, y) => [...r].forEach((g, x) => { if (g !== " ") for (const { pts, c, near, twin } of round ? onRound(x, y) : flat(x, y)) {
       const d = `M${pts.map((q) => q.join(" ")).join("L")}Z`;
       if (PLAYER && (!openRoom || g === "#")) knownD.push(d);
+      if (openRoom && g !== "#" && !twin) openC.push(c);
       if (g === "#") { solid.push(d); continue; }
       if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       if (round) floorD += d; else { floor.push(`<path class="c-floor" d="${d}"/>`); lightCells.push([x + o.x, y + o.y, d]); }
@@ -1862,7 +1864,7 @@ export function mount(element, options = {}) {
       drawn: x0 < x1,
       hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
       box: x0 < x1 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
-      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""), open: openD,
+      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""), open: openD, openC,
     };
   }
 

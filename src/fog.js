@@ -92,24 +92,47 @@ const paint = (w, h, s, box, items) => {
   return cx.getImageData(0, 0, w, h).data;
 };
 
+/** a disc at the middle of each open cell, joined to the discs of the cells beside it: a ribbon along a path one cell wide */
+const paintHearts = (w, h, s, box, centres, cell) => {
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.setTransform(s, 0, 0, s, -box.x0 * s, -box.y0 * s);
+  cx.strokeStyle = "#fff"; cx.lineCap = "round"; cx.lineJoin = "round";
+  cx.lineWidth = Math.max(0.45 * cell, 3.2 / s); // about 0.45 of a cell across (the inner radius is half a cell), and never less than 3 pixels
+  const reach = 1.2 * cell, bucket = new Map();
+  const at = (x, y) => `${Math.floor(x / reach)},${Math.floor(y / reach)}`;
+  for (const [x, y] of centres) { const k = at(x, y); if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push([x, y]); }
+  cx.beginPath();
+  for (const [x, y] of centres) {
+    cx.moveTo(x, y); cx.lineTo(x, y);
+    const gx = Math.floor(x / reach), gy = Math.floor(y / reach);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const [u, v] of bucket.get(`${gx + dx},${gy + dy}`) || []) if ((u > x || (u === x && v > y)) && Math.hypot(u - x, v - y) <= reach) { cx.moveTo(x, y); cx.lineTo(u, v); }
+  }
+  cx.stroke();
+  return cx.getImageData(0, 0, w, h).data;
+};
+
 /**
  * The fog over a plan, as an image.
  * @param walled the cells of places with walls: SVG path text, in the plan's units. The fog begins right behind their walls
  * @param open   the cells of open ground, in the same text. The fog is opaque at their outer edge and wavers by about a third of a cell,
  *               it is opaque at their outer edge and thins inwards, so the ground dissolves before its outline is reached
+ * @param centres [[x, y]] the middles of the open cells: a clear disc, joined to the next cell's, whatever the noise says (fog 20% at most)
  * @param box    { x0, y0, x1, y1 } the part of the plan the image covers (same units), more than a cell and a half past the cells;
  *               the plain cloudy colour beyond it joins the image's edge
  * @param cell   the size of a cell in those units
  * @param rgb    [r, g, b] the colour of the fog
  * @returns { url, x, y, width, height } the image (a PNG, as a data URL) and where it goes, in the plan's units
  */
-export function fogImage({ walled, open, box, cell, rgb }) {
+export function fogImage({ walled, open, centres = [], box, cell, rgb }) {
   const w0 = box.x1 - box.x0, h0 = box.y1 - box.y0;
   const s = Math.min(FOG_CELL_PX / cell, FOG_MAX_PX / Math.max(w0, h0));
   const w = Math.max(2, Math.ceil(w0 * s)), h = Math.max(2, Math.ceil(h0 * s)), cellPx = cell * s, n = w * h;
-  const alphaOf = (d) => { const data = paint(w, h, s, box, [{ d }]), a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = data[i * 4 + 3] / 255; return a; };
+  const alphaOf = (d, dots) => { const data = dots ? paintHearts(w, h, s, box, d, dots) : paint(w, h, s, box, [{ d }]), a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = data[i * 4 + 3] / 255; return a; };
   const near = walled ? blur(alphaOf(walled), w, h, 0.14 * cellPx) : null;
-  let wide = null, mid = null;
+  let wide = null, mid = null, heart = null;
+  if (centres.length) heart = blur(alphaOf(centres, cell), w, h, 0.5);
   if (open) { const K = alphaOf(open); wide = blur(K, w, h, 0.45 * cellPx); mid = blur(K, w, h, 0.2 * cellPx); }
   // the shading of the cover is slow (patches of 8 cells and more): worked out every 4 pixels and interpolated
   const G = 4, gw = Math.ceil(w / G) + 2, gh = Math.ceil(h / G) + 2, grid = new Float32Array(gw * gh);
@@ -133,6 +156,7 @@ export function fogImage({ walled, open, box, cell, rgb }) {
         }
         clear = Math.max(clear, smooth(0.15, 0.45, kw));
       }
+      if (heart && heart[i] > 0.02) clear = Math.max(clear, 0.85 * smooth(0.15, 0.6, heart[i]));
       const dither = hash(x + 7919, y + 104729) - 0.5; // a little noise before rounding: no bands in the soft shading
       for (let c = 0; c < 3; c++) px[o + c] = Math.max(0, Math.min(255, Math.round(shadedRaw(rgb, k, c) + dither)));
       px[o + 3] = Math.max(0, Math.min(255, Math.round((1 - clear) * 255 + dither)));
