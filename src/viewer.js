@@ -1131,7 +1131,13 @@ export function mount(element, options = {}) {
   function openTravel() {
     const from = travelOrigin();
     if (!from) return;
-    TRAVEL = { ...from, places: travelPlaces(from), to: null };
+    TRAVEL = { ...from, places: travelPlaces(from), to: null, borrowed: false, saved: null };
+    // the plan area shows the route's map when the place the party is in is on another (a room in a village):
+    // the party does not move, and closing puts the room's plan back with the view it had
+    if (needsTravelMap()) {
+      TRAVEL.saved = { zoom: SCENE.zoom, zoom0: SCENE.zoom0, pan: [...SCENE.pan], home: SCENE.home, angle: SCENE.angle, map: SCENE.round?.map ?? null, centre: SCENE.round ? { ...SCENE.round.centre } : null };
+      TRAVEL.borrowed = renderTravelMap();
+    }
     byId("travel-list").innerHTML = TRAVEL.places
       .map((p) => `<option value="${esc(p.label)}" data-id="${esc(p.id)}">${esc(ancestors(p.id).map(nameOf).join(" › "))}</option>`).join("");
     const to = byId("travel-to");
@@ -1157,10 +1163,36 @@ export function mount(element, options = {}) {
   }
   function closeTravel() {
     if (!TRAVEL) return;
-    const had = !!ROUTE, inside = byId("travel").contains(document.activeElement);
+    const had = !!ROUTE, inside = byId("travel").contains(document.activeElement), { borrowed, saved } = TRAVEL;
     dropTravel();
-    if (had) redrawPlans();
+    if (borrowed) restoreRoom(saved); else if (had) redrawPlans();
     if (inside) byId("travel-btn").focus({ preventScroll: true });
+  }
+  const needsTravelMap = () => {
+    const d = SCENE.drawn;
+    return !(d && d.map === TRAVEL.map && (TRAVEL.level === undefined || (d.level ?? null) === TRAVEL.level));
+  };
+  // the route's map, drawn as the places inside a place are, opening on the place the party travels from
+  function renderTravelMap() {
+    const M = get(TRAVEL.map), placed = M && placedInside(M);
+    if (!placed) return false;
+    if (TRAVEL.level !== undefined && levelsOf(M.id)) LEVEL_VIEW.inside.set(M.id, TRAVEL.level);
+    const came = CAME_FROM;
+    CAME_FROM = TRAVEL.from;
+    renderInside(M, placed);
+    CAME_FROM = came;
+    return true;
+  }
+  // the plan of the place the party is in, with the zoom and pan it had (turned if the view was turned since)
+  function restoreRoom(saved) {
+    renderPlan(get(HERE));
+    if (!SCENE.box || !saved) return;
+    SCENE.zoom = saved.zoom;
+    if (saved.zoom0 !== undefined) SCENE.zoom0 = saved.zoom0;
+    SCENE.pan = turned(saved.pan, SCENE.angle - saved.angle);
+    SCENE.home = saved.home;
+    if (SCENE.round && saved.centre && SCENE.round.map === saved.map) SCENE.round.centre = saved.centre;
+    fitScene();
   }
   // the traveller as typed, or the sentence that says what is wrong (the field is marked)
   function typedTraveller() {
@@ -1705,6 +1737,14 @@ export function mount(element, options = {}) {
     // it opens on the place and the ones next to it; zooming out shows the whole level
     setScene({ kind: "graph", loc: loc.id, level: level.id, box: small ? d.box : { cx, cy, w: 640, h: 330 }, full: d.box, angle: d.angle, maxPx: 1.3 });
     renderLevels();
+  }
+
+  // a place's own plan: its plan, the places inside it, or the graph of its level
+  function renderPlan(loc) {
+    const planned = !!loc.shape;
+    const onMap = !planned && isSiteMark(loc) && !hasPlaces(loc.id) && !!CORE.surfaceOf(mapIdOf(loc));
+    const placed = (!planned || levelsOf(loc.id)) && placedInside(loc);
+    if (placed) renderInside(loc, placed); else if (planned || onMap) renderScene(loc); else renderGraph(loc);
   }
 
   // after a door opens or closes, or a hidden passage is found: the plan redraws, keeping its view
@@ -2388,8 +2428,8 @@ export function mount(element, options = {}) {
       ? `<h3>${t(planned ? "On the plan" : "Here")}</h3><p class="detail-hint">${t(planned ? "Click a marker to open its card." : "Click a line to open its card.")}</p>${groups(onPlan)}`
       : `<p class="detail-hint">${t(planned ? "Nothing is placed on this plan." : "Nothing here.")}</p>`;
     HL = null;
-    const placed = (!planned || levelsOf(loc.id)) && placedInside(loc);
-    if (placed) renderInside(loc, placed); else if (planned || onMap) renderScene(loc); else renderGraph(loc);
+    // with the travel panel open on a map the party's place is not drawn on, the plan area keeps showing that map
+    if (!(TRAVEL?.borrowed && renderTravelMap())) renderPlan(loc);
     updateTravelButton();
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
@@ -2408,7 +2448,7 @@ export function mount(element, options = {}) {
     PLAY.rot = (PLAY.rot || 0) + by;
     savePlay();
     setRose(HERE);
-    if (SCENE.loc === HERE && SCENE.box) {
+    if ((SCENE.loc === HERE || TRAVEL?.borrowed) && SCENE.box) {
       const from = SCENE.angle, seen = SHOWN || { angle: from, pan: SCENE.pan, scale: SCENE.scale };
       SCENE.angle = SCENE.kind === "graph" ? -90 * viewQ(SCENE.level) : -90 * PLAY.rot;
       const t = ((SCENE.angle - from) * Math.PI) / 180, [px, py] = SCENE.pan;
@@ -2787,6 +2827,8 @@ export function mount(element, options = {}) {
     // with the travel panel open, a place clicked on the map is the destination, and the party stays (a drag never gets here)
     const pick = TRAVEL && ev.target.closest("#plan [data-go]");
     if (pick) { ev.preventDefault(); return chooseTravel(travelTarget(pick.dataset.go)); }
+    // on a map shown for the route, nothing else in the plan acts: its markers and levels are not the party's place
+    if (TRAVEL?.borrowed && ev.target.closest("#plan, #levels")) return;
     const lv = ev.target.closest("[data-level]");
     if (lv) return pickLevel(lv.dataset.level);
     const pz = ev.target.closest("[data-pzoom]");

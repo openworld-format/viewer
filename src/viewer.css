@@ -660,7 +660,7 @@
     .stage.planned .plan-area { order: -2; flex: none; }
     .stage.planned .levels { order: -1; }
     .travel-btn { right: 10px; }
-    .travel { position: static; order: -1; width: auto; max-height: none; margin: 8px 10px 0; }
+    .travel { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* the legend after the levels, in the page, rather than over them */
     .stage.planned .legend { position: static; order: -1; align-self: flex-start; margin: 8px 10px 0; }
   }
