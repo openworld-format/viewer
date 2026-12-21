@@ -9,6 +9,7 @@
 // state in localStorage. One viewer per page: mounting again replaces the previous one.
 import "openworld-core/shape";
 import { readWorld } from "openworld-core";
+import * as coreAll from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
@@ -18,6 +19,9 @@ import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, veilSvg } from "./light.js";
 
 const DMShape = globalThis.DMShape;
+// core 0.11 and later; read by name so that an older core still builds
+const playersSeeOf = coreAll["playersSee"];
+const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
 
 const DIRS = {
   n: { arrow: "↑", label: "north" },
@@ -176,6 +180,7 @@ function template(opts) {
 
   <div class="crumbbar">
     <nav id="breadcrumb" class="breadcrumb"></nav>
+    <p id="share-note" class="share-note" hidden>${t("Sharing is on, so game mode is on: the party goes where you go.")}</p>
     <button id="to-party" class="to-party" type="button" data-to-party hidden>${icon("pin")}<span>${t("Back to the party")}</span></button>
     <div class="turn">
       <button class="turn-btn" data-pzoom="-1" title="${t("Zoom out ( − or the mouse wheel)")}" aria-label="${t("Zoom out")}">−</button>
@@ -619,6 +624,7 @@ export function mount(element, options = {}) {
   const snapshot = () => { PLAY.visited = [...VISITED]; return JSON.parse(JSON.stringify(PLAY)); };
   function savePlay() {
     if (PLAYER) return; // a player's screen writes nothing: not to the host, not to the browser
+    SEE = null;
     const state = snapshot();
     if (OPT.onChange) { try { OPT.onChange(state); } catch (err) { console.error(err); } }
     else if (storageKey()) try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch { /* not saved, still works */ }
@@ -632,6 +638,10 @@ export function mount(element, options = {}) {
   const partyOf = () => (PLAYER ? PARTY : PLAY.party ?? null);
 
   const flagged = (key) => !!PLAY.flags[key];
+  // sharing with the players (OPT.sharing, setSharing): a box on each thing says whether they see it, as core's playersSee says for the state as it is
+  let SHARING = false, SEE = null;
+  const seeNow = (flags = PLAY.flags) => { const st = { ...snapshot(), flags }; return playersSeeOf(world, st, { here: PLAY.party ?? HERE }).things; };
+  const playersSee = (id) => (SEE ??= seeNow()).has(id);
   const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
   // needs a check to be noticed: hidden, or a trap with a way to spot it
   const needsCheck = (o) => o.visibility === "hidden" || (o.type === "trap" && !!o.detect);
@@ -642,6 +652,8 @@ export function mount(element, options = {}) {
     if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]) });
     if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: t("disarmed") });
     const src = sourceOf(o);
+    // "Players see this": what core's playersSee says for the present state; `dm-only` things can never go out and have no box
+    if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
     if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), lit: o });
     return out;
   }
@@ -650,7 +662,7 @@ export function mount(element, options = {}) {
   const inGivenDocument = (o) => o.type === "clue" && get(o.parent)?.type === "document" && flagged(`${o.parent}:done`);
   const isDone = (o) => flagged(`${o.id}:done`) || (o.type === "trap" && flagged(`${o.id}:disarmed`)) || inGivenDocument(o);
   const flagBoxes = (list) => (!PLAYER && list.length ? `<span class="flags">${list.map((f) => (f.words ? `<span class="flag flag-words">${esc(f.words)}</span>`
-    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : flagged(f.key)) ? " checked" : ""}${f.lit && f.lit.type === "loot" && flagged(`${f.lit.id}:done`) ? " disabled" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
+    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : f.share ? playersSee(f.share) : flagged(f.key)) ? " checked" : ""}${f.lit && f.lit.type === "loot" && flagged(`${f.lit.id}:done`) ? " disabled" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
   const sideKey = (p, end) => `${p.id}:${end}:found`;
 
   // ---------- passages: openings, doors, hidden sides (SPEC.md §8.9, §9.4) ----------
@@ -683,7 +695,8 @@ export function mount(element, options = {}) {
   function afterFlags() {
     ROOT.querySelectorAll("[data-flag]").forEach((b) => {
       const k = b.dataset.flag;
-      b.checked = /:lit$/.test(k) ? isLit(get(k.slice(0, -4))) : flagged(k);
+      SEE = null;
+      b.checked = /:lit$/.test(k) ? isLit(get(k.slice(0, -4))) : /:shown$/.test(k) ? playersSee(k.slice(0, -6)) : flagged(k);
       if (/:lit$/.test(k)) { const o = get(k.slice(0, -4)); b.disabled = o?.type === "loot" && flagged(`${o.id}:done`); } // a loot taken gives no light: the box is dead
     });
     ROOT.querySelectorAll("ol.seq").forEach(markNext);
@@ -3490,6 +3503,14 @@ export function mount(element, options = {}) {
     }
     const box = ev.target.closest("[data-flag]");
     if (!box) return;
+    // "Players see this": the flag is written only when it says something the rules would not say anyway
+    if (/:shown$/.test(box.dataset.flag)) {
+      const rest = { ...PLAY.flags };
+      delete rest[box.dataset.flag];
+      if (seeNow(rest).has(box.dataset.flag.slice(0, -6)) === box.checked) delete PLAY.flags[box.dataset.flag]; else PLAY.flags[box.dataset.flag] = box.checked;
+      savePlay();
+      return afterFlags();
+    }
     // a source put out is recorded as `false`: it replaces the `lit` the world starts it with (Appendix A)
     if (/:lit$/.test(box.dataset.flag)) PLAY.flags[box.dataset.flag] = box.checked;
     else if (box.checked) PLAY.flags[box.dataset.flag] = true; else delete PLAY.flags[box.dataset.flag];
@@ -3520,7 +3541,17 @@ export function mount(element, options = {}) {
     });
   }
 
+  function setSharing(on) {
+    on = !!on && typeof playersSeeOf === "function" && !PLAYER;
+    if (on === SHARING) return;
+    SHARING = on;
+    SEE = null;
+    if (on) { PLAY.game = true; byId("game").checked = true; if (HERE) PLAY.party = HERE; savePlay(); }
+    byId("share-note").hidden = !on;
+    if (HERE) route();
+  }
   loadWorld(world);
+  if (OPT.sharing) setSharing(true);
 
   const api = {
     /** the world's own block (title, system, version…) */
@@ -3546,6 +3577,8 @@ export function mount(element, options = {}) {
       if (!PLAYER) throw new Error("OpenWorldViewer: update() is for a player's view: mount it with { player: true }.");
       applyLater(next && typeof next === "object" ? next : {});
     },
+    /** shows (or hides) the boxes "Players see this"; turning them on turns game mode on and puts the party in the place shown */
+    setSharing(on) { setSharing(on); },
     /** replaces the pins: [{ location, label, title }] */
     setPins(pins) {
       OPT.pins = Array.isArray(pins) ? pins : [];

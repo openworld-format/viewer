@@ -142,7 +142,7 @@ const fr = {
   "Stop at {0}": "S’arrêter à {0}", "Stop: stay in {0}": "S’arrêter : rester à {0}", "Set out": "Se mettre en route", Arrive: "Arriver", "after {0}": "après {0}",
   "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
   // a player's screen
-  Unexplored: "Inexploré", "Back to the party": "Retour au groupe", "The party": "Le groupe", "You carry": "Tu portes", "Hide this place from the players again": "Cacher de nouveau ce lieu aux joueurs",
+  Unexplored: "Inexploré", "Back to the party": "Retour au groupe", "The party": "Le groupe", "You carry": "Tu portes", "Players see this": "Les joueurs voient ceci", "Sharing is on, so game mode is on: the party goes where you go.": "Le partage est actif, donc le mode jeu l’est aussi : le groupe va où tu vas.", "Hide this place from the players again": "Cacher de nouveau ce lieu aux joueurs",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };
