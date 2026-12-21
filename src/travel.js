@@ -105,16 +105,20 @@ export function flatLine(cells, C) {
 /** a label for each of some places, all different: the name, then where it lies (the names of what it is in,
  *  the nearest first as many as it takes), then a number. items: [{ label, where: [names, from the top] }] */
 export function uniqueLabels(items) {
-  const base = items.map((i) => i.label), depth = Math.max(0, ...items.map((i) => i.where.length));
-  const clash = (list) => list.map((l, i) => list.indexOf(l) !== list.lastIndexOf(l) || list.indexOf(l) !== i);
-  const named = (k) => items.map((it, i) => (clash(base)[i] && it.where.length ? `${it.label} (${it.where.slice(-k).join(" › ")})` : it.label));
+  const base = items.map((i) => i.label), depth = items.reduce((d, i) => Math.max(d, i.where.length), 0);
+  const counts = (list) => list.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map());
+  const clash = counts(base), alike = (list) => counts(list).size < list.length;
   let out = base;
-  for (let k = 1; k <= depth && out.some((_, i) => out.indexOf(out[i]) !== out.lastIndexOf(out[i])); k++) out = named(k);
-  const seen = new Map();
+  for (let k = 1; k <= depth && alike(out); k++) out = items.map((it, i) => (clash.get(base[i]) > 1 && it.where.length ? `${it.label} (${it.where.slice(-k).join(" › ")})` : it.label));
+  // what is still alike gets a number, one that is no other place's text
+  const used = new Set(out), first = new Set(), last = new Map();
   return out.map((l) => {
-    const n = (seen.get(l) ?? 0) + 1;
-    seen.set(l, n);
-    return n === 1 ? l : `${l} (${n})`;
+    if (!first.has(l)) { first.add(l); return l; }
+    let n = last.get(l) ?? 1, text;
+    do { n++; text = `${l} (${n})`; } while (used.has(text));
+    used.add(text);
+    last.set(l, n);
+    return text;
   });
 }
 

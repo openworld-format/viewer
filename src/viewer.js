@@ -1152,20 +1152,24 @@ export function mount(element, options = {}) {
     ROUTE = null;
     showTravelMap();
     refreshTravel(false);
+    fitScene();
   }
   // the plan area shows the route's map: the party's own plan when that is on it, else the map itself
-  // (the party does not move)
+  // (the party does not move). Whatever happens, the plan on screen ends as the panel says; `saved` only
+  // ever holds the room's own view
   function showTravelMap() {
     if (needsTravelMap()) {
-      if (!TRAVEL.borrowed) TRAVEL.saved = snapshotView();
+      const was = TRAVEL.borrowed;
+      if (!was) TRAVEL.saved = snapshotView();
       TRAVEL.borrowed = renderTravelMap();
-    } else if (TRAVEL.borrowed) {
-      TRAVEL.borrowed = false;
-      restoreRoom(TRAVEL.saved);
-    } else if (SCENE.kind === "inside" && SCENE.loc === TRAVEL.map && levelsOf(TRAVEL.map)) {
-      LEVEL_VIEW.inside.set(TRAVEL.map, TRAVEL.level);
-      redrawPlans();
+      if (TRAVEL.borrowed) return;
+      // a map that cannot be drawn: the room's plan is back if it was gone, else the plan is drawn again (without the old line)
+      if (was) restoreRoom(TRAVEL.saved); else redrawPlans();
+      return;
     }
+    // the party's own plan is on this map, at this level
+    if (levelsOf(TRAVEL.map)) LEVEL_VIEW.inside.set(TRAVEL.map, TRAVEL.level);
+    if (TRAVEL.borrowed) { TRAVEL.borrowed = false; restoreRoom(TRAVEL.saved); } else redrawPlans();
   }
   const needsTravelMap = () => {
     const d = TRAVEL.native;
@@ -1200,6 +1204,7 @@ export function mount(element, options = {}) {
   }
   // the panel and the line go: closed, or the party moved away
   function dropTravel() {
+    if (TRAVEL) LEVEL_VIEW.inside = TRAVEL.levelView; // what the panel changed to show its map goes back, before the party moves
     TRAVEL = null;
     ROUTE = null;
     ROOT.classList.remove("travelling");
@@ -1212,8 +1217,7 @@ export function mount(element, options = {}) {
     const { borrowed, saved, levelView } = TRAVEL, had = !!ROUTE, inside = byId("travel").contains(document.activeElement);
     const levels = JSON.stringify([...LEVEL_VIEW.inside]) !== JSON.stringify([...levelView]);
     dropTravel();
-    LEVEL_VIEW.inside = levelView; // what the panel changed to show its map goes back
-    if (borrowed) restoreRoom(saved); else if (had || levels) redrawPlans();
+    if (borrowed) restoreRoom(saved); else if (had || levels) redrawPlans(); else fitScene();
     if (inside) byId("travel-btn").focus({ preventScroll: true });
   }
   // the traveller as typed, or the sentence that says what is wrong (the field is marked)
@@ -1263,7 +1267,7 @@ export function mount(element, options = {}) {
   }
   // all of the route in view when the map allows: the view moves, and zooms out, only as far as it must
   function showRoute() {
-    const r = byId("plan").getBoundingClientRect(), d = SCENE.drawn;
+    const r = planArea(), d = SCENE.drawn;
     if (!ROUTE || !d || !isRouted(d.map, d.level) || !SCENE.box || !SCENE.scale || !r.width || !r.height) return;
     const rd = SCENE.round, cells = routeCells(), { base, min, max } = sceneScales(r);
     const seen = () => {
@@ -1273,10 +1277,8 @@ export function mount(element, options = {}) {
         whole: main.every((c) => c.start && c.end && c.pts.length === 1) };
     };
     let { pts, whole } = seen();
-    // beside the panel, when it lies over the plan: the route is kept in the part of the plan left free
-    const free = !matchMedia("(max-width: 900px)").matches && !byId("travel").hidden ? byId("travel").offsetWidth + 24 : 0;
     const pan = rd?.globe ? [0, 0] : SCENE.pan, margin = 28 / SCENE.scale, hw = r.width / SCENE.scale / 2 - margin, hh = r.height / SCENE.scale / 2 - margin;
-    if (whole && pts.every(([x, y]) => x >= pan[0] - hw && x <= pan[0] + hw - free / SCENE.scale && Math.abs(y - pan[1]) <= hh)) return;
+    if (whole && pts.every(([x, y]) => Math.abs(x - pan[0]) <= hw && Math.abs(y - pan[1]) <= hh)) return;
     if (rd?.globe) {
       // turn the globe to the middle of the route
       rd.centre = middle(rd.sf, cells);
@@ -1285,11 +1287,9 @@ export function mount(element, options = {}) {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), globe = !!rd?.globe;
     const w = globe ? 2 * Math.max(...xs.map(Math.abs)) : Math.max(...xs) - Math.min(...xs);
     const h = globe ? 2 * Math.max(...ys.map(Math.abs)) : Math.max(...ys) - Math.min(...ys);
-    const fits = Math.min(w ? ((r.width - free) * 0.86) / w : Infinity, h ? (r.height * 0.86) / h : Infinity) / base;
+    const fits = Math.min(w ? (r.width * 0.86) / w : Infinity, h ? (r.height * 0.86) / h : Infinity) / base;
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom, fits));
-    const shift = free / 2 / (base * SCENE.zoom); // the middle of the free part is left of the plan's
-    if (globe) rd.centre = rolled(rd.sf, SCENE_C, rd.centre, turned([shift, 0], -SCENE.angle));
-    SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2 + shift, (Math.min(...ys) + Math.max(...ys)) / 2];
+    SCENE.pan = globe ? [0, 0] : [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     SCENE.home = false;
     fitScene();
   }
@@ -1559,7 +1559,7 @@ export function mount(element, options = {}) {
   // box: the view a place opens with; full: everything drawn (the farthest zoom); fill: it opens
   // filling the plan area, not showing all of the box; focus: the point it opens on (else the middle);
   // zoom: 1 at the opening view; pan: the view's shift, in plan units; home: not moved by hand yet
-  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0, round: null, drawn: null };
+  const SCENE = { kind: null, loc: null, level: null, box: null, full: null, fill: false, focus: null, angle: 0, maxPx: Infinity, zoom: 1, pan: [0, 0], home: true, scale: 0, round: null, drawn: null, inset: 0 };
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
@@ -2094,11 +2094,18 @@ export function mount(element, options = {}) {
       const angle = from.angle + (to.angle - from.angle) * e, scale = Math.exp(Math.log(from.scale) + Math.log(to.scale / from.scale) * e);
       const pan = turned([p[0] + (q[0] - p[0]) * e, p[1] + (q[1] - p[1]) * e], angle);
       SHOWN = e < 1 ? { angle, pan, scale } : null;
-      view(cx + pan[0], cy + pan[1], scale);
+      view(cx + pan[0] + (SCENE.inset || 0) / 2 / scale, cy + pan[1], scale);
       applyAngle(svg, angle);
       placeMarks();
       declutter();
     });
+  }
+  // the plan area as the view has it: with the travel panel over its right part, only the part beside the panel
+  // (zoom, pan and their limits are of that part); `full` is the whole element, `inset` what the panel takes
+  function planArea() {
+    const r = byId("plan").getBoundingClientRect(), p = byId("travel");
+    const inset = TRAVEL && p && !p.hidden && !matchMedia("(max-width: 900px)").matches ? Math.min(r.width * 0.6, p.offsetWidth + 20) : 0;
+    return { left: r.left, top: r.top, width: r.width - inset, height: r.height, full: r.width, inset };
   }
   function fitScene(from, glide, through) {
     // a move under way to this place goes on to where the view now is (the panel beside it may have
@@ -2108,8 +2115,8 @@ export function mount(element, options = {}) {
     const svg = ROOT.querySelector("#plan .scene-svg");
     if (!svg || !SCENE.box) return updateViewButtons();
     svg.style.opacity = "";
-    const r = byId("plan").getBoundingClientRect();
-    if (!r.width || !r.height) return;
+    const R = byId("plan").getBoundingClientRect(), r = planArea();
+    if (!R.width || !R.height) return;
     TURN = SHOWN = null;
     const { base, min, max } = sceneScales(r);
     SCENE.zoom = Math.max(min, Math.min(max, SCENE.zoom));
@@ -2122,9 +2129,11 @@ export function mount(element, options = {}) {
       rd.centre = SCENE.home ? rd.home : rolled(rd.sf, SCENE_C, rd.centre, turned(SCENE.pan, -SCENE.angle));
       SCENE.pan = [0, 0];
     } else SCENE.pan = keepOnFull(SCENE.pan, r, scale);
-    const cx = SCENE.box.cx + SCENE.pan[0], cy = SCENE.box.cy + SCENE.pan[1];
+    // the middle of the free part is not the middle of the element: the view is moved by half of what the panel takes
+    SCENE.inset = r.inset;
+    const cx = SCENE.box.cx + SCENE.pan[0] + r.inset / 2 / scale, cy = SCENE.box.cy + SCENE.pan[1];
     const viewOf = (el) => (x, y, k) => {
-      const w = r.width / k, h = r.height / k;
+      const w = R.width / k, h = R.height / k;
       el.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
       el.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
     };
@@ -2132,7 +2141,7 @@ export function mount(element, options = {}) {
     // a cylinder is drawn again around the middle of the view when its ends would come in sight
     const view = !rd || rd.globe ? look : (x, y, k) => {
       const [px] = turned([x - SCENE.box.cx, y - SCENE.box.cy], -SCENE.angle), at = (SCENE.box.cx + px) / SCENE_C;
-      if (Math.abs(at - rd.drawn.x) > slack(rd.sf, across(r) / (k * SCENE_C))) drawAround(rd, { x: at });
+      if (Math.abs(at - rd.drawn.x) > slack(rd.sf, across(R) / (k * SCENE_C))) drawAround(rd, { x: at });
       rd.centre = { x: at };
       look(x, y, k);
     };
@@ -2166,7 +2175,7 @@ export function mount(element, options = {}) {
         svg.after(oldSvg);
         applyAngle(svg, SCENE.angle);
         const [ox, oy, ow, oh] = oldSvg.getAttribute("viewBox").split(/\s+/).map(Number);
-        const a = { cx: ox + ow / 2, cy: oy + oh / 2, scale: r.width / ow };
+        const a = { cx: ox + ow / 2, cy: oy + oh / 2, scale: R.width / ow };
         const map = lineUp(oldSvg, through.loc, svg, SCENE.loc);
         if (map) {
           const { k, dx, dy } = map;
@@ -2222,7 +2231,7 @@ export function mount(element, options = {}) {
   // zoom in (f > 1) or out (f < 1); about the pointer when given, else about the middle of the view
   function zoomBy(f, at) {
     if (!SCENE.box || !SCENE.scale) return;
-    const r = byId("plan").getBoundingClientRect();
+    const r = planArea();
     const { base, min, max } = sceneScales(r);
     const z = Math.max(min, Math.min(max, SCENE.zoom * f));
     if (Math.abs(z - SCENE.zoom) < 1e-9) return;
