@@ -124,7 +124,7 @@ v.update({ world, state, here });                              // later, in plac
   goes freely among the known places and shows a "Back to the party" button when it looks elsewhere. `update` keeps zoom, turn, scroll and open
   cards when the party stays where it was, and goes to `here` (with the usual movement) when the party moved or the place looked at is gone.
   Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
-- Fog of war covers whatever has no known cell, with a soft, irregular edge, made as one image per set of known cells (`--fog`, a hex colour,
+- Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.
 - `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, as core's `playersSee` says; ticking writes `<id>:shown`. It turns game mode on and sets `party`.
 - The DM can hide a visited place again (the "visited" chip is a button; not the place where the party is, in game mode).

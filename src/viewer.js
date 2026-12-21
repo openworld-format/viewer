@@ -1165,9 +1165,6 @@ export function mount(element, options = {}) {
   let FOG_SHOWN = null; // what the last plan drew: { group, key, img }, for the fade to the next
   let FOG_N = 0;
   const fogColour = () => rgbOf(getComputedStyle(ROOT).getPropertyValue("--fog"), matchMedia("(prefers-color-scheme: dark)").matches ? [46, 44, 54] : [214, 218, 222]);
-  // the ground that runs on under the fog (see roomGeometry), under every room of the plan
-  const runLayer = (list) => { const one = (items, cls) => { const d = items.map(({ g }) => g.run || "").join(""); return d ? `<g class="${cls}" pointer-events="none">${d}</g>` : ""; };
-    return one(list.filter((x) => !x.here), "runon") + one(list.filter((x) => x.here), "runon here"); };
   function fogLayer(group, geos, full, round) {
     const d = geos.map((g) => g.known || "").join("");
     const openAll = new Map();
@@ -1178,7 +1175,7 @@ export function mount(element, options = {}) {
     if (round?.globe) {
       const r = round.sf.radius * SCENE_C, id = `owv-fog-${++FOG_N}`;
       return `<g class="fog" pointer-events="none"><defs><clipPath id="${id}-c"><circle r="${r}"/></clipPath>
-        <filter id="${id}-f" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${0.45 * SCENE_C}"/></filter></defs>
+        <filter id="${id}-f" x="-10%" y="-10%" width="120%" height="120%"><feMorphology operator="dilate" radius="${0.1 * SCENE_C}"/><feGaussianBlur stdDeviation="${0.25 * SCENE_C}"/></filter></defs>
         <g clip-path="url(#${id}-c)"><path d="M${-r - 20} ${-r - 20}h${2 * r + 40}v${2 * r + 40}h${-2 * r - 40}Z${d}${[...openAll.values()].join("")}" fill-rule="evenodd" fill="${css}" filter="url(#${id}-f)"/></g></g>`;
     }
     const pad = 3.2 * SCENE_C;
@@ -1845,16 +1842,8 @@ export function mount(element, options = {}) {
         if (run.edges.length > 1) leaves.push(`M${ex} ${ey}L${ex + nx * leaf} ${ey + ny * leaf}`);
       }
     }
-    // open ground, a player's plan: the ground runs on a cell further out under the fog, in the colour the cells end up with (one path
-    // for each kind, so that the strokes are one shape and add up nowhere)
-    let run = "";
-    if (openRoom) {
-      const by = new Map();
-      for (const el of floor) { const m = /^<path class="([^"]*)"( style="([^"]*)")? d="([^"]*)"\/>$/.exec(el); if (m) by.set(`${m[1]}|${m[3] || ""}`, (by.get(`${m[1]}|${m[3] || ""}`) || "") + m[4]); }
-      run = [...by].map(([k, d]) => { const [cls, style] = k.split("|"); return `<path class="${cls}"${style ? ` style="${style.replace(/fill:/g, "stroke:")}"` : ""} d="${d}"/>`; }).join("");
-    }
     return {
-      run, lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
+      lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
       body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
         + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
       // the label goes at the room's middle, or on its own cell nearest to it when that is not in it
@@ -2094,7 +2083,7 @@ export function mount(element, options = {}) {
       byId("light-trunc").hidden = !(L?.truncated || OL?.truncated); // the note shows when either plan was cut short, and goes otherwise
       const outVeil = (r, g) => veilOf(OL && !OL.round ? { at: (x, y) => OL.at(x + B.origin.x, y + B.origin.y) } : null, r, g);
       return {
-        body: `${globeDisc(round, "globe-back")}${PLAYER && !round?.globe ? runLayer([...outside, ...others, ...around, { g: here, here: true }]) : ""}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
+        body: `${globeDisc(round, "globe-back")}${outside.map(({ r, g }) => `<g class="nb outside${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${outVeil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${around.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         <g class="here-room">${here.body}${veil(loc, here)}</g>${PLAYER ? fogLayer(`${map}|${level}`, [here, ...around, ...others, ...outside].map((a) => a.g || a), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, level)}${lined ? namesOver([...outside, ...around], seenClass, label) : ""}${routeMarks(map, level)}
@@ -2167,7 +2156,7 @@ export function mount(element, options = {}) {
       const L = lightLayer(map, key), veil = (r, g) => veilOf(L, r, g);
       byId("light-trunc").hidden = !L?.truncated;
       return {
-        body: `${globeDisc(round, "globe-back")}${PLAYER && !round?.globe ? runLayer([...others, ...parts, ...(base ? [{ g: base }] : [])]) : ""}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
+        body: `${globeDisc(round, "globe-back")}${base ? `<g class="inside-base">${base.body}${veil(loc, base)}</g>` : ""}
         ${others.map(({ r, g }) => `<g class="nb other-level" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}</g>`).join("")}
         ${parts.map(({ r, g }) => `<g class="nb${r.site ? " site" : ""}${seenClass(r)}" data-go="${esc(r.id)}" data-nb="${esc(r.id)}">${g.body}${veil(r, g)}${lined || r.site || isPart(r) ? "" : label(r, g)}</g>`).join("")}
         ${PLAYER ? fogLayer(`${map}|${key}`, [...parts, ...others].map((a) => a.g).concat(base ? [base] : []), full, round) : ""}${globeDisc(round, "globe-shade")}${routeSvg(map, key)}${lined ? namesOver(parts, seenClass, label) : ""}${routeMarks(map, key)}${groupLabelSvg(parts.filter((x) => !x.g.hidden))}`,
@@ -2230,7 +2219,7 @@ export function mount(element, options = {}) {
   const allPins = () => OPT.pins || [];
   const flag = (id) => (PLAYER && id === PARTY ? "⚑ " : ""); // the party's place is marked in its name
   const pinsIn = (r, exact) => allPins().filter((p) => p && p.location && get(p.location) && (exact ? p.location === r.id : isWithin(p.location, r.id)));
-  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin${p.party ? " party" : ""}"${p.party ? ` aria-label="${esc(p.label)}"` : ""} data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label && !p.party ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
+  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin" data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
 
   // what a marker is, in a few words, for the box shown on hover
   const ATTITUDE = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };

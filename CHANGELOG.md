@@ -4,9 +4,9 @@
 
 Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`); with 0.10 they are absent and nothing else changes.
 
-- **Player's screen**: `mount(el, { player: true, world, state, here })` shows what `playerView` gives, changes and stores nothing, lets the players look at the known places freely with a "Back to the party" button and the party marked on the plan. Unexplored exits show as "Unexplored".
+- **Player's screen**: `mount(el, { player: true, world, state, here })` shows what `playerView` gives, changes and stores nothing, lets the players look at the known places freely with a "Back to the party" button and the party marked in the name of its place (a flag). Unexplored exits show as "Unexplored".
 - **`viewer.update({ world, state, here })`** replaces what a player's screen shows in place: a move of the party brings the view to it; otherwise the player stays where they look, keeping zoom, turn, scroll and open cards.
-- **Fog of war** on the players' plans: one pre-rendered soft, irregular cover over whatever has no known cell (CSS `--fog`), faded in over the old one when a place becomes known.
+- **Fog of war** on the players' plans: one pre-rendered soft, irregular cover over whatever has no known cell (CSS `--fog`), faded in over the old one when a place becomes known. Behind walls it begins at the wall; on open ground it is opaque at the outer edge of the cells and thins inwards over about half a cell, wavering by a third of a cell, so the ground dissolves before its outline is reached (the middle of a cell stays clear).
 - **`onPlay({ state, here })`** option, and `party` in the state of play (the place where the party is, written in game mode); the viewer exports `playerView` and `playersSee`.
 - **Hide again**: the "visited" chip of a place is a button that unmarks it. A journey stopped or ended in game mode marks the places it passed as visited. "Back to the party" shows on the DM's screen when it is elsewhere.
 - **"Players see this"** (`sharing: true` or `viewer.setSharing(true)`): a box on each npc, mob, loot, document, clue, trap, fixture and service shows what core's `playersSee` says for the present state; ticking writes `<id>:shown`, and the flag is removed when the rules would say the same anyway. Things that are `dm-only` have no box. Turning sharing on turns game mode on and sets `party`.

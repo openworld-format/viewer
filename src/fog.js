@@ -95,8 +95,8 @@ const paint = (w, h, s, box, items) => {
 /**
  * The fog over a plan, as an image.
  * @param walled the cells of places with walls: SVG path text, in the plan's units. The fog begins right behind their walls
- * @param open   the cells of open ground, in the same text. The fog begins at their outer edge and wavers by about a third of a cell,
- *               over the ground that the plan draws a cell further out (`.runon`), so that the ground itself dissolves into the fog
+ * @param open   the cells of open ground, in the same text. The fog is opaque at their outer edge and wavers by about a third of a cell,
+ *               it is opaque at their outer edge and thins inwards, so the ground dissolves before its outline is reached
  * @param box    { x0, y0, x1, y1 } the part of the plan the image covers (same units), more than a cell and a half past the cells;
  *               the plain cloudy colour beyond it joins the image's edge
  * @param cell   the size of a cell in those units
@@ -109,20 +109,34 @@ export function fogImage({ walled, open, box, cell, rgb }) {
   const w = Math.max(2, Math.ceil(w0 * s)), h = Math.max(2, Math.ceil(h0 * s)), cellPx = cell * s, n = w * h;
   const alphaOf = (d) => { const data = paint(w, h, s, box, [{ d }]), a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = data[i * 4 + 3] / 255; return a; };
   const near = walled ? blur(alphaOf(walled), w, h, 0.14 * cellPx) : null;
-  const wide = open ? blur(alphaOf(open), w, h, 0.45 * cellPx) : null;
+  let wide = null, mid = null;
+  if (open) { const K = alphaOf(open); wide = blur(K, w, h, 0.45 * cellPx); mid = blur(K, w, h, 0.2 * cellPx); }
+  // the shading of the cover is slow (patches of 8 cells and more): worked out every 4 pixels and interpolated
+  const G = 4, gw = Math.ceil(w / G) + 2, gh = Math.ceil(h / G) + 2, grid = new Float32Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) grid[gy * gw + gx] = cloud(((gx * G + 0.5) / s + box.x0) / cell, ((gy * G + 0.5) / s + box.y0) / cell);
   const out = new ImageData(w, h), px = out.data;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, u = (x + 0.5) / s + box.x0, v = (y + 0.5) / s + box.y0, o = i * 4;
-    const kw = near ? near[i] : 0, b = wide ? wide[i] : 0;
-    let clear = 0;
-    if (kw > 0.004 || b > 0.004) {
-      const rag = 0.65 * vnoise(u / (2.4 * cell), v / (2.4 * cell)) + 0.35 * vnoise(u / (1.1 * cell) + 17.3, v / (1.1 * cell) + 5.1);
-      const stirred = b + (rag - 0.5) * 0.55 * Math.min(1, b * 3.5);
-      clear = Math.max(smooth(0.06, 0.5, stirred), smooth(0.15, 0.45, kw));
+  for (let y = 0; y < h; y++) {
+    const gy = Math.floor(y / G), fy = (y - gy * G) / G;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, o = i * 4, gx = Math.floor(x / G), fx = (x - gx * G) / G, g0 = gy * gw + gx;
+      const k = grid[g0] * (1 - fx) * (1 - fy) + grid[g0 + 1] * fx * (1 - fy) + grid[g0 + gw] * (1 - fx) * fy + grid[g0 + gw + 1] * fx * fy;
+      const kw = near ? near[i] : 0, b = wide ? wide[i] : 0;
+      let clear = 0;
+      if (kw > 0.004 || b > 0.004) {
+        // walls: the fog begins right behind them. Open ground: the fog is opaque at the outer edge of the cells and thins inwards over
+        // about 0.6 cell, wavering by a third of a cell; the middle of a cell stays at least 80% clear, so a path one cell wide reads
+        if (b > 0.004) {
+          const u = (x + 0.5) / s + box.x0, v = (y + 0.5) / s + box.y0;
+          const rag = 0.65 * vnoise(u / (2.4 * cell), v / (2.4 * cell)) + 0.35 * vnoise(u / (1.1 * cell) + 17.3, v / (1.1 * cell) + 5.1);
+          const stirred = b + (rag - 0.5) * 0.55 * Math.min(1, b * 3.5);
+          clear = Math.max(smooth(0.5, 0.8, stirred), 0.8 * smooth(0.6, 0.9, mid[i]));
+        }
+        clear = Math.max(clear, smooth(0.15, 0.45, kw));
+      }
+      const dither = hash(x + 7919, y + 104729) - 0.5; // a little noise before rounding: no bands in the soft shading
+      for (let c = 0; c < 3; c++) px[o + c] = Math.max(0, Math.min(255, Math.round(shadedRaw(rgb, k, c) + dither)));
+      px[o + 3] = Math.max(0, Math.min(255, Math.round((1 - clear) * 255 + dither)));
     }
-    const k = cloud(u / cell, v / cell), dither = hash(x + 7919, y + 104729) - 0.5; // a little noise before rounding: no bands in the soft shading
-    for (let c = 0; c < 3; c++) px[o + c] = Math.max(0, Math.min(255, Math.round(shadedRaw(rgb, k, c) + dither)));
-    px[o + 3] = Math.max(0, Math.min(255, Math.round((1 - clear) * 255 + dither)));
   }
   const cv = document.createElement("canvas");
   cv.width = w; cv.height = h;
