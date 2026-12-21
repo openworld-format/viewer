@@ -1209,12 +1209,14 @@ export function mount(element, options = {}) {
     byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
     byId("light").hidden = false;
     byId("light-btn").setAttribute("aria-expanded", "true");
+    ROOT.classList.add("lighting");
     byId("light-shade").focus({ preventScroll: true });
   }
   function closeLight() {
     const inside = byId("light").contains(document.activeElement);
     byId("light").hidden = true;
     byId("light-btn").setAttribute("aria-expanded", "false");
+    ROOT.classList.remove("lighting");
     if (inside) byId("light-btn").focus({ preventScroll: true });
   }
   // the control as it stands: the party's settings are kept in this browser, day or night in the game
