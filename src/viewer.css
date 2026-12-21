@@ -589,18 +589,26 @@
 
 
   /* Travelling on a hex map (SPEC §13.10): a button over the plan, a panel under it, and the route's line */
-  .travel-btn {
+  .travel-btn, .light-btn {
     position: absolute; z-index: 26; top: 10px; right: calc(max(20%, 230px) + 10px);
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px 5px 8px; font: inherit; font-size: 13px; font-weight: 600;
     color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .12);
   }
-  .travel-btn[hidden], .travel[hidden] { display: none; }
-  .travel-btn:hover, .travel-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-  .travel-btn .icon { width: 17px; height: 17px; }
-  .travel {
+  .travel-btn[hidden], .travel[hidden], .light-btn[hidden], .light[hidden] { display: none; }
+  .light-btn { top: auto; bottom: 10px; right: calc(max(20%, 230px) + 10px); }
+  .travel-btn:hover, .travel-btn[aria-expanded="true"], .light-btn:hover, .light-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  .light-btn .icon, .travel-btn .icon { width: 17px; height: 17px; }
+  .travel, .light {
     position: absolute; z-index: 27; top: 50px; right: calc(max(20%, 230px) + 10px); width: min(320px, calc(100% - 20px)); max-height: calc(100% - 60px); overflow-y: auto;
     padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 13px;
   }
+  .light { top: auto; bottom: 50px; right: calc(max(20%, 230px) + 10px); width: min(300px, calc(100% - 20px)); }
+  .light select { padding: 5px 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  .light .travel-row input { width: 5.5em; }
+  .light .travel-row:not(:has(select)) { padding-right: 0; }
+  .travel-row[hidden] { display: none; }
+  .light-note { margin: 4px 0 8px; font-size: 13px; font-style: italic; color: var(--quiet); }
+  .light-note:empty { display: none; }
   .travel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .travel-head h2 { margin: 0; font-size: 15px; }
   .travel-x { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 17px/1 system-ui, sans-serif; cursor: pointer; }
@@ -629,7 +637,20 @@
   .travel-len { font-size: 16px; font-weight: 700; }
   .travel-via { font-size: 13px; }
   .travel-error { color: var(--c-trap); }
-  .travel-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .travel-odds { font-weight: 600; }
+  /* the journey rolled: its outcome, then the encounters in order, in a list that scrolls in the panel */
+  .travel-journey { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .travel-journey[hidden] { display: none; }
+  .travel-journey > p { margin: 3px 0; }
+  .travel-journey #travel-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .travel-enc { list-style: none; margin: 6px 0 0; padding: 0 4px 0 0; display: grid; gap: 8px; max-height: min(40vh, 330px); overflow-y: auto; overscroll-behavior: contain; }
+  .enc { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow-wrap: anywhere; }
+  .enc-head { font-size: 12px; color: var(--quiet); }
+  .enc-n { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; background: var(--c-route); color: var(--panel); font-weight: 700; font-size: 12px; }
+  .enc-text { margin: 4px 0; }
+  .enc-stop { padding: 3px 10px; font-size: 12px; }
+  .creature-card { text-align: left; }
+  .travel-actions { display: flex; gap: 8px; margin-top: 10px; position: sticky; bottom: -12px; padding: 8px 0 12px; background: var(--panel); }
   .travel-actions .btn[disabled] { opacity: .45; cursor: default; }
   .scene-svg .route-line { pointer-events: none; }
   .scene-svg .route-line path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -640,6 +661,9 @@
   .scene-svg .route-end-halo { stroke: var(--panel); stroke-width: 24px; }
   .scene-svg .route-end { stroke: var(--c-route); stroke-width: 18px; }
   .scene-svg .route-end-eye { stroke: var(--panel); stroke-width: 7px; }
+  .scene-svg .route-marks { pointer-events: none; }
+  .scene-svg .route-mark-disc { r: calc(var(--px) * 10px); fill: var(--c-route); stroke: var(--panel); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+  .scene-svg .route-mark-n { font-size: calc(var(--px) * 11px); font-weight: 700; fill: var(--panel); stroke: none; font-family: inherit; }
   .scene-svg .route-ring { fill: none; vector-effect: non-scaling-stroke; r: calc(var(--px) * 17px); }
   .scene-svg .route-ring-halo { stroke: var(--panel); stroke-width: 8px; }
   .scene-svg .route-ring-big { r: calc(var(--px) * 22px); }
@@ -662,6 +686,12 @@
     .stage.planned .plan-area { order: -2; flex: none; }
     .stage.planned .levels { order: -1; }
     .travel-btn { right: 10px; }
+    .light-btn { right: 10px; }
+    .light { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
+    /* while the panel is open the plan stays in sight, above it, whatever the panel's length: the line and its numbers */
+    &.travelling .stage.planned .plan-area, &.lighting .stage.planned .plan-area { position: sticky; top: 0; z-index: 30; height: 42vh; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .travel-enc { max-height: 34vh; }
+    .travel-journey #travel-summary { scroll-margin-top: 44vh; }
     .travel { position: static; order: -1; flex: none; width: auto; max-height: none; overflow: visible; margin: 8px 10px 0; }
     /* the legend after the levels, in the page, rather than over them */
     .stage.planned .legend { position: static; order: -1; align-self: flex-start; margin: 8px 10px 0; }
@@ -684,3 +714,15 @@
 @keyframes owv-flash { from { background: var(--accent-soft); } to { background: var(--panel); } }
 @keyframes owv-flash-item { from { background: color-mix(in srgb, var(--c) 25%, var(--panel)); } to { background: var(--panel); } }
 @keyframes owv-pulse { 50% { transform: translate(-50%, -50%) scale(1.35); } }
+
+/* Light on a plan (SPEC §13.12): a veil over the cells that are dim or dark, under the names and the markers */
+.owv { --veil-dim: rgb(20 30 60 / .2); --veil-dark: rgb(15 22 48 / .46); }
+@media (prefers-color-scheme: dark) { .owv { --veil-dim: rgb(0 0 0 / .26); --veil-dark: rgb(0 0 0 / .55); } }
+.owv .light-veil { pointer-events: none; }
+.owv .veil-dim { fill: var(--veil-dim); stroke: none; }
+.owv .veil-dark { fill: var(--veil-dark); stroke: none; }
+/* a light source: lit shows a spark, put out a barred disc, whatever the colour */
+.owv .mk.src-lit::after, .owv .mk.src-out::after { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+.owv .mk.src-lit::after { background: #ffb020; border: 1.5px solid var(--panel); box-shadow: 0 0 5px 1px #ffb020; }
+.owv .mk.src-out::after { background: var(--panel); border: 1.5px solid var(--quiet); background-image: linear-gradient(135deg, transparent 42%, var(--quiet) 42% 58%, transparent 58%); }
+.owv .flag-words { font-size: 12px; color: var(--quiet); font-style: italic; }
