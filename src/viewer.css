@@ -709,6 +709,21 @@
   .marks > .pin:hover, .marks > .pin:focus-visible { background: var(--panel); color: var(--accent); }
   .pin-demo { display: inline-flex; color: var(--accent); }
   .pin-demo .icon { width: 16px; height: 16px; }
+
+  /* A player's screen (mount with player: true) */
+  .to-party {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border: 2px solid var(--accent); border-radius: 16px;
+    background: var(--accent); color: var(--panel); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .to-party[hidden] { display: none; }
+  .to-party .icon { width: 15px; height: 15px; }
+  .to-party:hover, .to-party:focus-visible { background: var(--panel); color: var(--accent); }
+  .marks > .pin.party { background: var(--accent); }
+  .map-svg .node.party rect { stroke: var(--accent); stroke-width: 3; }
+  .map-svg .stub.unexplored { opacity: .45; }
+  &.player .scene-svg .nb, &.player .scene-svg .nb.visited, &.player .scene-svg .nb.unvisited { opacity: .92; }
+  &.player .scene-svg .nb.visited .c-floor { fill: var(--panel); }
+  &.player .scene-svg .nb.visited .c-wall { stroke: var(--ink); stroke-width: 3px; }
 }
 
 @keyframes owv-flash { from { background: var(--accent-soft); } to { background: var(--panel); } }

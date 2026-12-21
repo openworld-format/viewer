@@ -141,6 +141,8 @@ const fr = {
   "The party sees by {0}: bright to {1}, dim to {2}.": "Le groupe voit à {0} : lumière vive jusqu’à {1}, faible jusqu’à {2}.", "Those with darkvision see to {0}.": "Ceux qui voient dans le noir voient jusqu’à {0}.",
   "Stop at {0}": "S’arrêter à {0}", "Stop: stay in {0}": "S’arrêter : rester à {0}", "Set out": "Se mettre en route", Arrive: "Arriver", "after {0}": "après {0}",
   "1 roll": "1 jet", "{0} rolls": "{0} jets", "no encounters": "aucune rencontre", "1 encounter": "1 rencontre", "{0} encounters": "{0} rencontres",
+  // a player's screen
+  Unexplored: "Inexploré", "Back to the party": "Retour au groupe", "The party": "Le groupe", "You carry": "Tu portes",
 };
 delete fr.Feature_;
 export const LOCALES = { en: {}, fr };
