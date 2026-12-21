@@ -105,6 +105,29 @@ const viewer = OpenWorldViewer.mount("#viewer", {
 });
 ```
 
+### Players' screens
+
+Needs openworld-core 0.11 or later (with an older core the player features are absent and the rest is unchanged). The DM's page
+passes `onPlay`, and sends `playerView` of it to each player's own device (through a server: that is the host's job):
+
+```js
+const { playerView } = OpenWorldViewer;                       // core's, exported by the bundle
+OpenWorldViewer.mount(el, { world, onPlay: ({ state, here }) => send(playerView(world, state, { here, rename })) });
+// on a player's device:
+const v = OpenWorldViewer.mount(el, { player: true, world, state, here });
+v.update({ world, state, here });                              // later, in place: no remount, no flash
+```
+
+- `onPlay({ state, here })` is called after mounting and after every change of the state or of the party's place; `here` is `state.party`.
+  Unlike `onChange` it does not take over the viewer's own storage. The party moves with the DM in game mode only (`party` in the state).
+- A player's screen (`player: true`) writes nothing (no `onChange`, no storage of play state), has no game mode, boxes, notes, DCs or Travel,
+  goes freely among the known places and shows a "Back to the party" button when it looks elsewhere. `update` keeps zoom, turn, scroll and open
+  cards when the party stays where it was, and goes to `here` (with the usual movement) when the party moved or the place looked at is gone.
+  Unexplored places (`unknown: true`) are shown as "Unexplored" exits, never listed or entered.
+- Fog of war covers whatever has no known cell, with a soft, irregular edge, made as one image per set of known cells (`--fog`, a hex colour,
+  sets its colour). It does not drift.
+- The DM can hide a visited place again (the "visited" chip is a button; not the place where the party is, in game mode).
+
 ### Look
 
 Every rule of the stylesheet is scoped under `.owv`, the class the viewer puts on its element, so it does not reach the rest of your page. The colours are custom properties on `.owv`, in light and dark versions (`prefers-color-scheme`); override any of them:

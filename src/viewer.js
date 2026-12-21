@@ -620,9 +620,16 @@ export function mount(element, options = {}) {
   function savePlay() {
     if (PLAYER) return; // a player's screen writes nothing: not to the host, not to the browser
     const state = snapshot();
-    if (OPT.onChange) { try { OPT.onChange(state); } catch (err) { console.error(err); } return; }
-    if (storageKey()) try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch { /* not saved, still works */ }
+    if (OPT.onChange) { try { OPT.onChange(state); } catch (err) { console.error(err); } }
+    else if (storageKey()) try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch { /* not saved, still works */ }
+    notifyPlay(state);
   }
+  // onPlay({ state, here }): after mounting and after every change of the state or of the party's place; it does not take the storage away from the viewer
+  function notifyPlay(state = snapshot()) {
+    if (!OPT.onPlay || PLAYER) return;
+    try { OPT.onPlay({ state, here: state.party ?? null }); } catch (err) { console.error(err); }
+  }
+  const partyOf = () => (PLAYER ? PARTY : PLAY.party ?? null);
 
   const flagged = (key) => !!PLAY.flags[key];
   const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
@@ -1600,6 +1607,11 @@ export function mount(element, options = {}) {
     const leftover = index < 0 ? cleanLeftover(J.leftover) : 0; // stopping: the clock has just rolled
     const apply = () => {
       J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
+      // the places the journey passed, up to where it stops, are visited (game mode)
+      if (PLAY.game) {
+        const stopAt = index < 0 ? J.route.cells.length - 1 : J.results[index].roll.step;
+        for (const c of J.route.cells.slice(0, stopAt + 1)) { const o = get(c.id); if (o && o.type === "location" && !isHub(o) && !isGroup(o)) VISITED.add(o.id); }
+      }
       setLeftover(leftover);
     };
     const place = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
@@ -2777,7 +2789,8 @@ export function mount(element, options = {}) {
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
-    if (PLAY.game && !isHub(loc) && !isGroup(loc) && !VISITED.has(locId)) { VISITED.add(locId); savePlay(); }
+    // in game mode the party goes where the DM goes: its place is kept in the state of play (`party`)
+    if (PLAY.game && !isHub(loc) && !isGroup(loc) && (!VISITED.has(locId) || PLAY.party !== locId)) { VISITED.add(locId); PLAY.party = locId; savePlay(); }
     byId("breadcrumb").innerHTML = [...ancestors(locId), loc]
       .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(partLabel(a))}</b>` : goLink(a.id)))
       .join('<span class="sep">›</span>');
@@ -2810,7 +2823,7 @@ export function mount(element, options = {}) {
     const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
       + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2><p id="light-note" class="light-note" aria-live="polite"></p>
-      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
+      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? (PLAY.game && PLAY.party === locId ? `<span class="chip visited">${t("visited")}</span>` : `<button class="chip visited" data-unvisit title="${esc(t("Hide this place from the players again"))}">${t("visited")} ×</button>`) : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
       ${md(loc.description || G?.description)}
       ${G?.notes && !PLAYER ? `<div class="notes">${md(G.notes)}</div>` : ""}
       ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
@@ -2868,7 +2881,7 @@ export function mount(element, options = {}) {
     if (!(TRAVEL?.borrowed && renderTravelMap())) renderPlan(loc);
     updateTravelButton();
     updateLight();
-    byId("to-party").hidden = !(PLAYER && PARTY && locId !== PARTY);
+    byId("to-party").hidden = !(partyOf() && locId !== partyOf());
     side.scrollTop = 0;
     byId("detail").scrollTop = 0;
     if (focusId) {
@@ -3359,7 +3372,15 @@ export function mount(element, options = {}) {
     if (pw) { ev.preventDefault(); if (pw.dataset.pass === "go") byId("pass-warn").dataset.chosen = "1"; byId("pass-warn").close(); const f = PENDING; PENDING = null; if (pw.dataset.pass === "go" && f) f(); else COMMIT = null; return; }
     const ac = ev.target.closest("[data-action]");
     if (ac) { ac.closest("details")?.removeAttribute("open"); return OPT.actions?.[Number(ac.dataset.action)]?.onSelect?.(); }
-    if (ev.target.closest("[data-to-party]")) return PARTY && go(PARTY);
+    if (ev.target.closest("[data-to-party]")) return partyOf() && go(partyOf());
+    const un = ev.target.closest("[data-unvisit]");
+    if (un) { // hide again: the place is not known to the players; the place where the party is cannot be
+      if (PLAY.game && PLAY.party === HERE) return;
+      VISITED.delete(HERE);
+      savePlay();
+      un.remove();
+      return redrawPlans();
+    }
     const rs = ev.target.closest("[data-reset]");
     if (rs) {
       const all = rs.dataset.reset === "all";
@@ -3490,6 +3511,8 @@ export function mount(element, options = {}) {
     get world() { return W.info; },
     /** a copy of the play state */
     getState: snapshot,
+    /** the party's place (a location id kept in the state as `party`), or null */
+    get party() { return partyOf(); },
     /** replaces the play state (for instance after another device changed it); does not call onChange */
     setState(state) {
       if (PLAYER) return applyLater({ state });
@@ -3523,6 +3546,7 @@ export function mount(element, options = {}) {
       if (CURRENT === api) CURRENT = null;
     },
   };
+  notifyPlay();
   if (!PLAYER) CURRENT = api;
   return api;
 

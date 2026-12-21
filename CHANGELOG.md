@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0 — unreleased
+
+Needs openworld-core 0.11.0 for the player features (`playerView`, `playersSee`); with 0.10 they are absent and nothing else changes.
+
+- **Player's screen**: `mount(el, { player: true, world, state, here })` shows what `playerView` gives, changes and stores nothing, lets the players look at the known places freely with a "Back to the party" button and the party marked on the plan. Unexplored exits show as "Unexplored".
+- **`viewer.update({ world, state, here })`** replaces what a player's screen shows in place: a move of the party brings the view to it; otherwise the player stays where they look, keeping zoom, turn, scroll and open cards.
+- **Fog of war** on the players' plans: one pre-rendered soft, irregular cover over whatever has no known cell (CSS `--fog`), faded in over the old one when a place becomes known.
+- **`onPlay({ state, here })`** option, and `party` in the state of play (the place where the party is, written in game mode); the viewer exports `playerView` and `playersSee`.
+- **Hide again**: the "visited" chip of a place is a button that unmarks it. A journey stopped or ended in game mode marks the places it passed as visited. "Back to the party" shows on the DM's screen when it is elsewhere.
+- Not yet: the "Players see this" boxes (`sharing`).
+
 ## 0.17.0 — 2026-12-21
 
 Follows OpenWorld Format 0.15. Needs openworld-core 0.10.0 (`encounterRolls`, `rollTable`, `travelTable`, `lightOf`, `lightSource`, `lightOnMap`; the cells of a route have `cost` and `days`): with core 0.9.0 everything works as in 0.16, without encounters or light.
