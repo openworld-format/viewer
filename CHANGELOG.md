@@ -4,7 +4,7 @@
 
 Needs openworld-core 0.12 (OWF 0.16).
 
-- **Several things in one cell** (OWF 0.16, SPEC §8.2): a `legend` value may be a list of ids. The objects of a cell (a trap and a chest, a fixture and a mob) are drawn side by side across it, each smaller so that all fit, each its own marker that opens its own card (also on the faded markers of other rooms). Passages keep their own side of the cell, so a corner holds two doors, and two passages on one side of a cell share that edge side by side; stairs or a trapdoor in the floor take a place beside the objects. The list on the right and the hover boxes name every thing of the cell. A thing hidden from the players stays out of the cell while the other is shown. A cell with one id looks as before.
+- **Several things in one cell** (OWF 0.16, SPEC §8.2): a `legend` value may be a list of ids. The objects of a cell (a trap and a chest, a fixture and a mob) are drawn side by side across it, each smaller so that all fit, each its own marker that opens its own card (also on the faded markers of other rooms). Passages keep their own side of the cell, so a corner holds two doors, and two passages on one side of a cell share that edge side by side; stairs or a trapdoor in the floor take a place beside the objects. The list on the right and the hover boxes name every thing of the cell. A thing hidden from the players stays out of the cell while the other is shown. Things in a cell that also has a passage in a wall stand a little away from that wall, not under the exit icon. An id named under several characters (a pit over three cells, and in the cell it shares with a door) is drawn on each of them. A cell with one id looks as before.
 
 ## 0.19.0 — 2026-12-21
 

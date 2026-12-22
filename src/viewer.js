@@ -397,7 +397,7 @@ export function mount(element, options = {}) {
     if (here?.origin && there && !(there.origin && mapIdOf(there) === map))
       for (let o = there, n = 0; o && n < 50; o = byId.get(o.parent), n++) if (o.origin && mapIdOf(o) === map && isSiteMark(o)) return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(o), o.origin, ".");
     if (!here?.origin || !there?.origin || !there.shape || mapIdOf(there) !== map || (here.level ?? null) !== (there.level ?? null)) return null;
-    return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(there), there.origin, DMShape.glyphFor(there.legend, p.id));
+    return DMShape.acrossFn(shapeOf(here), here.origin, shapeOf(there), there.origin, DMShape.glyphsFor(there.legend, p.id));
   }
 
   function indexWorld(world) {
@@ -1128,7 +1128,7 @@ export function mount(element, options = {}) {
     const r = DMShape.derive(sh, room.legend, p.id, up, acrossOf(W.byId, p, end));
     if (r.gridDir || r.reason !== "ambiguous") return r.gridDir;
     // a corner: the wall its written direction names (§9.3), not both
-    const cells = DMShape.cells(sh, DMShape.glyphFor(room.legend, p.id));
+    const cells = DMShape.cellsOfId(sh, room.legend, p.id);
     const w = p[`side_${end}`]?.direction;
     return sh.dirs.find((d) => cells.every(([x, y]) => DMShape.outward(sh, x, y).includes(d)) && DMShape.toCompass(d, up) === w) || null;
   }
@@ -1801,7 +1801,7 @@ export function mount(element, options = {}) {
         const other = get(p.a === room.id ? p.b : p.a);
         push(passesOf, g, { id, edge: doorEdge(room, p) });
         lookOf.set(id, passageLook(p));
-        leafOf.set(id, p.a === room.id || !(other?.origin && room.origin && mapIdOf(other) === mapIdOf(room) && DMShape.glyphFor(other.legend, p.id)));
+        leafOf.set(id, p.a === room.id || !(other?.origin && room.origin && mapIdOf(other) === mapIdOf(room) && DMShape.glyphsFor(other.legend, p.id).length > 0));
       }
     }
     // what a cell's ground is: a terrain kind, or a road (from 0.5, "_", §8.2)
@@ -1826,6 +1826,7 @@ export function mount(element, options = {}) {
     const closedDoors = [], leaves = [], secrets = [], knownD = []; // knownD: the cells of walled places, openD those of open ground by kind (colour), for the fog of a player's plan
     const openRoom = PLAYER && !!CORE && !CORE.bounded(room.id), openD = new Map(), openC = []; // openC: the centres of the open cells, which the fog never covers
     const cellsOf = new Map(); // glyph -> [[cx, cy]] centres
+    const awayOf = new Map(); // "cx,cy" -> [dx, dy]: where the things of a cell that also has a passage in a wall stand, away from that wall
     const edgesOf = new Map(); // passage id -> [[mx, my]] door edge midpoints
     const doorEdges = new Map(); // passage id -> [{ a, b, c }] its door edges, and the centre of each one's cell
     const mean = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
@@ -1860,6 +1861,7 @@ export function mount(element, options = {}) {
         // a player's plan: where open ground ends in what the party does not know, the edge is where the fog begins, not a wall
         const nb = nbAt.get(`${x},${y},${dir}`), open = !!nb || (PLAYER && !!CORE && !CORE.bounded(room.id));
         if (!here.length) { (!open ? walls : myGroup && groupOf(get(nb))?.id === myGroup ? inner : bounds).push(`M${ax} ${ay}L${bx} ${by}`); continue; }
+        if (near && !twin) { const k = `${c[0]},${c[1]}`, a = awayOf.get(k) || [0, 0]; awayOf.set(k, [a[0] - ((ax + bx) / 2 - c[0]) / 2, a[1] - ((ay + by) / 2 - c[1]) / 2]); }
         // two passages on one side of a cell share the edge, side by side
         here.forEach((q, i) => {
           const k = (u) => (i + u) / here.length;
@@ -1914,7 +1916,7 @@ export function mount(element, options = {}) {
       drawn: x0 < x1,
       hidden: !!round && !fl.length, // behind the globe, or too near its rim to write on
       box: x0 < x1 ? { x0, y0, x1, y1 } : { x0: 0, y0: 0, x1: C, y1: C },
-      cellsOf, edgesOf, legend, mean, cells: fl, known: knownD.join(""), open: openD, openC,
+      cellsOf, edgesOf, awayOf, legend, mean, cells: fl, known: knownD.join(""), open: openD, openC,
     };
   }
 
@@ -2087,10 +2089,10 @@ export function mount(element, options = {}) {
         const p = get(id);
         if (p?.type !== "passage" || done.has(p.id)) continue;
         const o = geoOf.get(p.a === r.id ? p.b : p.a);
-        const og = o && DMShape.glyphFor(o.r.legend, p.id);
-        if (!og) continue;
+        const og = o ? DMShape.glyphsFor(o.r.legend, p.id) : [];
+        if (!og.length) continue;
         done.add(p.id);
-        const [ax, ay] = g.mean(g.cellsOf.get(glyph) || []), [bx, by] = o.g.mean(o.g.cellsOf.get(og) || []);
+        const [ax, ay] = g.mean(DMShape.glyphsFor(r.legend, p.id).flatMap((k) => g.cellsOf.get(k) || [])), [bx, by] = o.g.mean(og.flatMap((k) => o.g.cellsOf.get(k) || []));
         if (!Number.isFinite(ax + ay + bx + by) || Math.hypot(bx - ax, by - ay) <= SCENE_C * 1.8) continue;
         const len = typeof p.length === "string" && p.length ? p.length : "";
         const tip = `<b>${esc(nameOf(p))}</b><br>${esc(nameOf(get(p.a)))} ↔ ${esc(nameOf(get(p.b)))}${len ? `<br>${esc(len)}` : ""}`;
@@ -2301,6 +2303,9 @@ export function mount(element, options = {}) {
   function slotsOf(geo, g) {
     return DMShape.idsAt(geo.legend, g).filter((id) => { const o = get(id); return o && (o.type !== "passage" || !geo.edgesOf.get(id)?.length); });
   }
+  // the middle of a cell for what stands in it: moved away from the wall where a passage of the cell is drawn
+  const stand = (geo, [x, y]) => { const [dx, dy] = geo.awayOf.get(`${x},${y}`) || [0, 0]; return [x + dx, y + dy]; };
+  const standing = (geo, glyphs) => { const cs = glyphs.flatMap((k) => geo.cellsOf.get(k) || []).map((c) => stand(geo, c)); return cs.length ? cs : [[0, 0]]; };
   const slotAttr = (slots, id) => (slots.length > 1 && slots.includes(id) ? ` data-n="${slots.length}" data-i="${slots.indexOf(id)}"` : "");
 
   // HTML markers anchored to plan coordinates (they stay level when the plan turns)
@@ -2313,19 +2318,19 @@ export function mount(element, options = {}) {
       if (!o || o.type === "passage") continue;
       const check = needsCheck(o) ? checkOf(o) : null;
       const tip = `${TYPE_LABELS[o.type]}: ${nameOf(o)}${sourceTip(o)}${needsCheck(o) ? ` — ${t("to be discovered")}${check ? ` (${typeof check === "string" ? check : t("{0} DC {1}", check.skill, check.dc)})` : ""}` : ""}`;
-      for (const [x, y] of pts) {
+      for (const [x, y] of pts.map((c) => stand(geo, c))) {
         out.push(`<button class="mk t-${esc(o.type)}${needsCheck(o) ? " check" : ""}${flagged(`${o.id}:found`) ? " found" : ""}${isDone(o) ? " done" : ""}${sourceOf(o) ? (isLit(o) ? " src-lit" : " src-out") : ""}" data-ax="${x}" data-ay="${y}"${slotAttr(slots, o.id)} data-mark="obj:${esc(o.id)}" data-mk-id="${esc(o.id)}" data-tip="${esc(markTip(o, needsCheck(o) ? check : undefined))}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
       }
       }
     }
     const drawnNext = new Set(neighbours(loc).map((r) => r.id));
     for (const x of exitsOf(loc.id)) {
-      const g = DMShape.glyphFor(geo.legend, x.p.id);
+      const glyphs = DMShape.glyphsFor(geo.legend, x.p.id), g = glyphs[0];
       if (!g) continue;
       // an opening onto a room drawn next to this one is just open floor: no mark (§8.9)
       if (x.p.nature === "opening" && drawnNext.has(x.other) && !stillHidden(x.p)) continue;
       const edges = geo.edgesOf.get(x.p.id);
-      const [ax, ay] = geo.mean(edges?.length ? edges : geo.cellsOf.get(g) || [[0, 0]]);
+      const [ax, ay] = geo.mean(edges?.length ? edges : standing(geo, glyphs));
       const cell = screenCell(x.side.direction, q);
       out.push(exitIcon(x, cell, `data-ax="${ax}" data-ay="${ay}"${slotAttr(slotsOf(geo, g), x.p.id)} data-mark="exit:${esc(x.p.id)}:${x.here}"`));
     }
@@ -2340,10 +2345,10 @@ export function mount(element, options = {}) {
     const drawn = parentId ? placedKids(parentId) : [];
     for (const x of parentId ? exitsOf(room.id) : []) {
       if (drawn.some((r) => isWithin(x.other, r.id))) continue; // between places drawn here: the plan shows it
-      const g = DMShape.glyphFor(geo.legend, x.p.id);
+      const glyphs = DMShape.glyphsFor(geo.legend, x.p.id), g = glyphs[0];
       if (!g) continue;
       const edges = geo.edgesOf.get(x.p.id);
-      const [ax, ay] = geo.mean(edges?.length ? edges : geo.cellsOf.get(g) || [[0, 0]]);
+      const [ax, ay] = geo.mean(edges?.length ? edges : standing(geo, glyphs));
       const tr = transition(x.from, x.other).text;
       const tip = `→ ${destLabel(x.other, x.from)}${tr ? ` — ${tr}` : ""}`;
       // a way into a place that is not drawn on this map (a cave under the fells) says where it goes
@@ -2356,7 +2361,7 @@ export function mount(element, options = {}) {
       for (const o of DMShape.idsAt(geo.legend, g).map(get)) {
       if (!o || o.type === "passage") continue;
       const tip = `${nameOf(room)} — ${TYPE_LABELS[o.type]}: ${nameOf(o)}${sourceTip(o)}`;
-      for (const [x, y] of pts) {
+      for (const [x, y] of pts.map((c) => stand(geo, c))) {
         out.push(`<button class="mk far t-${esc(o.type)}${isDone(o) ? " done" : ""}${sourceOf(o) ? (isLit(o) ? " src-lit" : " src-out") : ""}" data-ax="${x}" data-ay="${y}"${slotAttr(slots, o.id)} data-go="${esc(room.id)}" data-focus="${esc(o.id)}" data-tip="${esc(`${markTip(o)}<br><span class="tip-where">${esc(nameOf(room))}</span>`)}" aria-label="${esc(tip)}">${icon(ICONS[o.type] ? o.type : "fixture")}</button>`);
       }
       }
@@ -2941,7 +2946,7 @@ export function mount(element, options = {}) {
     const exits = exitsOf(locId);
     let onPlan, offPlan, rest = "";
     if (planned) {
-      const legendIds = Object.values(loc.legend || {}).flatMap((v) => DMShape.legendIds(v));
+      const legendIds = [...new Set(Object.values(loc.legend || {}).flatMap((v) => DMShape.legendIds(v)))]; // an id may stand under several characters
       const drawn = new Set(legendIds);
       onPlan = [...exits.filter((x) => drawn.has(x.p.id)).map(exitItem),
         ...sortObjects(legendIds.map(get).filter((o) => o && o.type !== "passage")).map(objItem)];
