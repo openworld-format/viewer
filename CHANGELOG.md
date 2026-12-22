@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 — unreleased
+
+Needs openworld-core 0.12 (OWF 0.16).
+
+- **Several things in one cell** (OWF 0.16, SPEC §8.2): a `legend` value may be a list of ids. The objects of a cell (a trap and a chest, a fixture and a mob) are drawn side by side across it, each smaller so that all fit, each its own marker that opens its own card (also on the faded markers of other rooms). Passages keep their own side of the cell, so a corner holds two doors, and two passages on one side of a cell share that edge side by side; stairs or a trapdoor in the floor take a place beside the objects. The list on the right and the hover boxes name every thing of the cell. A thing hidden from the players stays out of the cell while the other is shown. A cell with one id looks as before.
+
 ## 0.19.0 — 2026-12-21
 
 - **"Go to a place…" with places of the same name**: each can be chosen. A name that several places share is offered with what contains it ("Cellar (Upper caves)"), with its whole path or its id if that is still not enough, and the bare shared name is no longer offered. A name a place really has ("Cellar (Upper caves)") is never taken from it. Typing the shared name and leaving the field goes nowhere (it used to go to the first) and says, in the field's tooltip, to choose one from the list.
