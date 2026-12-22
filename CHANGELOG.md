@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.20.0 — unreleased
+## 0.20.0 — 2026-12-22
 
 Needs openworld-core 0.12 (OWF 0.16).
 
