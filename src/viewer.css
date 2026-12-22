@@ -496,6 +496,9 @@
     background: var(--c); color: var(--panel); border: 2px solid var(--c); box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   }
   .mk .icon { width: 15px; height: 15px; }
+  /* several things in one cell (OWF 0.16): placeMarks sets --ms, the size that lets them all fit */
+  .mk[data-n] { width: var(--ms, 28px); height: var(--ms, 28px); border-width: 1.5px; }
+  .mk[data-n] .icon { width: calc(var(--ms, 28px) * .54); height: calc(var(--ms, 28px) * .54); }
   .mk.check { background: var(--panel); color: var(--c); border-style: dashed; }
   .mk.check.found { background: var(--c); color: var(--panel); border-style: solid; }
   .mk.done { opacity: .35; }
@@ -504,6 +507,8 @@
   /* the other rooms' contents: faded, smaller, gone when the plan is far out */
   .mk.far { width: 22px; height: 22px; opacity: .4; box-shadow: none; border-width: 1.5px; }
   .mk.far .icon { width: 12px; height: 12px; }
+  .mk.far[data-n] { width: var(--ms, 22px); height: var(--ms, 22px); }
+  .mk.far[data-n] .icon { width: calc(var(--ms, 22px) * .54); height: calc(var(--ms, 22px) * .54); }
   .mk.far.done { opacity: .2; }
   .mk.far:hover, .mk.far:focus-visible { opacity: .9; }
   .far-small .mk.far { display: none; }
