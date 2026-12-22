@@ -2306,6 +2306,15 @@ export function mount(element, options = {}) {
   // the middle of a cell for what stands in it: moved away from the wall where a passage of the cell is drawn
   const stand = (geo, [x, y]) => { const [dx, dy] = geo.awayOf.get(`${x},${y}`) || [0, 0]; return [x + dx, y + dy]; };
   const standing = (geo, glyphs) => { const cs = glyphs.flatMap((k) => geo.cellsOf.get(k) || []).map((c) => stand(geo, c)); return cs.length ? cs : [[0, 0]]; };
+  // where an exit's marker goes: on its wall edges, else in the middle of the cells it stands in. An id under
+  // several characters is drawn once per character, each with the slot it has among that character's own
+  // things, so one single character gives one place, as before
+  function exitSpots(geo, id) {
+    const edges = geo.edgesOf.get(id);
+    const glyphs = DMShape.glyphsFor(geo.legend, id);
+    if (edges?.length) return glyphs.length ? [{ at: geo.mean(edges), slots: [] }] : [];
+    return glyphs.map((g) => ({ at: geo.mean(standing(geo, [g])), slots: slotsOf(geo, g) }));
+  }
   const slotAttr = (slots, id) => (slots.length > 1 && slots.includes(id) ? ` data-n="${slots.length}" data-i="${slots.indexOf(id)}"` : "");
 
   // HTML markers anchored to plan coordinates (they stay level when the plan turns)
@@ -2325,14 +2334,12 @@ export function mount(element, options = {}) {
     }
     const drawnNext = new Set(neighbours(loc).map((r) => r.id));
     for (const x of exitsOf(loc.id)) {
-      const glyphs = DMShape.glyphsFor(geo.legend, x.p.id), g = glyphs[0];
-      if (!g) continue;
       // an opening onto a room drawn next to this one is just open floor: no mark (§8.9)
       if (x.p.nature === "opening" && drawnNext.has(x.other) && !stillHidden(x.p)) continue;
-      const edges = geo.edgesOf.get(x.p.id);
-      const [ax, ay] = geo.mean(edges?.length ? edges : standing(geo, glyphs));
       const cell = screenCell(x.side.direction, q);
-      out.push(exitIcon(x, cell, `data-ax="${ax}" data-ay="${ay}"${slotAttr(slotsOf(geo, g), x.p.id)} data-mark="exit:${esc(x.p.id)}:${x.here}"`));
+      for (const { at: [ax, ay], slots } of exitSpots(geo, x.p.id)) {
+        out.push(exitIcon(x, cell, `data-ax="${ax}" data-ay="${ay}"${slotAttr(slots, x.p.id)} data-mark="exit:${esc(x.p.id)}:${x.here}"`));
+      }
     }
     return out.join("");
   }
@@ -2345,15 +2352,13 @@ export function mount(element, options = {}) {
     const drawn = parentId ? placedKids(parentId) : [];
     for (const x of parentId ? exitsOf(room.id) : []) {
       if (drawn.some((r) => isWithin(x.other, r.id))) continue; // between places drawn here: the plan shows it
-      const glyphs = DMShape.glyphsFor(geo.legend, x.p.id), g = glyphs[0];
-      if (!g) continue;
-      const edges = geo.edgesOf.get(x.p.id);
-      const [ax, ay] = geo.mean(edges?.length ? edges : standing(geo, glyphs));
       const tr = transition(x.from, x.other).text;
       const tip = `→ ${destLabel(x.other, x.from)}${tr ? ` — ${tr}` : ""}`;
       // a way into a place that is not drawn on this map (a cave under the fells) says where it goes
       const into = isWithin(x.other, parentId) ? transition(x.from, x.other).entered[0] || get(x.other) : null;
-      out.push(`<button class="mk far xo t-passage${x.side.visibility === "hidden" ? " check" : ""}${into ? " xo-in" : ""}" data-ax="${ax}" data-ay="${ay}"${slotAttr(slotsOf(geo, g), x.p.id)} data-go="${esc(x.other)}" data-tip="${esc(`<b>${esc(nameOf(x.p))}</b><br>${esc(tip)}`)}" aria-label="${esc(tip)}">${exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)}${into ? `<span class="xo-label">${esc(nameOf(into))}</span>` : ""}</button>`);
+      for (const { at: [ax, ay], slots } of exitSpots(geo, x.p.id)) {
+      out.push(`<button class="mk far xo t-passage${x.side.visibility === "hidden" ? " check" : ""}${into ? " xo-in" : ""}" data-ax="${ax}" data-ay="${ay}"${slotAttr(slots, x.p.id)} data-go="${esc(x.other)}" data-tip="${esc(`<b>${esc(nameOf(x.p))}</b><br>${esc(tip)}`)}" aria-label="${esc(tip)}">${exitMark(x.side.direction, screenCell(x.side.direction, q), x.p.nature)}${into ? `<span class="xo-label">${esc(nameOf(into))}</span>` : ""}</button>`);
+      }
     }
     if (hasPlaces(room.id)) return out.join(""); // a place with places inside: its outline and name only
     for (const [g, pts] of geo.cellsOf) {
