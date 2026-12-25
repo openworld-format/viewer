@@ -19,7 +19,7 @@ import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSl
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -751,7 +751,7 @@ export function mount(element, options = {}) {
     GAME = r.game;
     LOG = { ...LOG, log: [...LOG.log, full] };
     if (PID === null || (full.do === "form" && !party())) PID = party(full.party)?.id ?? PID;
-    if (!party() && GAME.parties.length) PID = GAME.parties[0].id;
+    if (!party()) PID = GAME.parties[0]?.id ?? null; // the party followed ended: another, or none
     indexGame();
     readGame();
     report(full);
@@ -862,7 +862,8 @@ export function mount(element, options = {}) {
     if (creature && o.alive === false) out.push([t(o.type === "mob" ? "defeated" : "dead")]);
     if (creature && o.alive !== false && o.conscious === false) out.push([t("knocked out")]);
     if (creature && o.captured === true) out.push([t("captured")]);
-    if (creature && o.attitude) out.push([ATTITUDES[o.attitude] || o.attitude]);
+    // the players are told a creature's attitude only once it is defeated (core's view)
+    if (creature && o.attitude) out.push([ATTITUDES[o.attitude] || o.attitude, !defeated(o)]);
     if (o.type === "loot" && o.taken === true) out.push([t("taken")]);
     if (o.type === "event" && o.happened === true) out.push([t("happened"), true]);
     if (o.type === "trap" && o.armed === false) out.push([t("not armed"), true]);
