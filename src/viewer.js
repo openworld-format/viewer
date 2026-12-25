@@ -334,7 +334,7 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   state        an old play state to start from (SPEC.md Appendix A: { visited, flags, game, rot… }): converted once into a play
  *   onChange     (state) => {}: called with a copy of the old play state (with the play in `state.play`) after every change. When given,
  *                the host keeps the state and the viewer stores nothing.
- *   storageKey   without onChange, the localStorage key the state is kept under
+ *   storageKey   without onAction and onChange, the localStorage key the state (with the play in it) is kept under
  *                (default "openworld-viewer:play:<world title>"); false: keep nothing
  *   start        the location to open when the address has no place in it
  *   home         { href, label, title }: a link before the world's title, back to the host's page
@@ -342,7 +342,7 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   onOpenFile   (file) => {}: shows an "Open a file" button and accepts dropped files
  *   player       true: a player's screen (see the README)
  *   browse       false (only with player: true): the players' view stays on `here`; they look around it but cannot go to another place
- *                (default true). `update({ world, state, here })` still moves it when the party moves
+ *                (default true). `update({ world, visited, night, here })` (or `update({ play, party })`) still moves it when the party moves
  *   setTitle     false: leave document.title alone (default: the place or scene shown)
  *   random       () => number in [0, 1): the dice for the random encounters of a journey ("Set out"). Default: the
  *                browser's crypto.getRandomValues. Give your own to roll the same dice every time (tests)

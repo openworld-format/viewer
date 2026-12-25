@@ -17,8 +17,8 @@ It is the viewer of [openworld.observer](https://openworld.observer), where you 
 Like any script: one JavaScript file and one stylesheet.
 
 ```html
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openworld-viewer@0.4/dist/openworld-viewer.min.css">
-<script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.4/dist/openworld-viewer.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/openworld-viewer@0.21/dist/openworld-viewer.min.css">
+<script src="https://cdn.jsdelivr.net/npm/openworld-viewer@0.21/dist/openworld-viewer.min.js"></script>
 ```
 
 The same files are attached to each [GitHub release](https://github.com/openworld-format/viewer/releases), to copy onto your own server. With a bundler:
@@ -66,7 +66,7 @@ The viewer fills the element it is mounted in, so give that element a height. Th
 | `onNavigate(locationId)` | Called when another location is shown, so the page can show its own things about it. |
 | `partyTraits(party, characters)` | `{ pace?, darkvision? }`: what the party travels and sees with, instead of its slowest character's pace and best darkvision. |
 | `carried(party)` | `[{ source?, bright?, dim?, unit? }]`: the lights the party carries, instead of what the Light panel says. |
-| `gameToggle` | `false` leaves out the Game mode switch: the page sets `game` in the state itself. In game mode the party goes where the DM goes (a `go` of no time). |
+| `gameToggle` | `false` leaves out the Game mode switch: the page sets `game` in `state` itself (`state: { game: true }`, next to `play`). In game mode the party goes where the DM goes (a `go` of no time). |
 
 `mount` returns:
 
@@ -90,14 +90,14 @@ One viewer per page: mounting again replaces the previous one.
 With openworld-core 0.13 the viewer runs on a play file (PLAY.md): `mount(el, { world, play, party, worldSha256, onAction })`, where `world` is the world as prepared.
 Everything the DM changes (a door, a trap, loot taken, a creature defeated, captured or sent away, a move, a wait, a trip) is an action applied by core and written in the log;
 `onAction(action, play)` tells the host after each one: keep `play`. `action` is `null` when the viewer made the play itself (no `play` given: an old `state` is converted once, or a party is formed at the start)
-or replaced it (Undo drops the last action of the log, also with Ctrl/⌘+Z): keep the `play` it gives in both cases. An action that does not apply says why and changes nothing.
+or replaced it, in two more cases: Undo drops the last action of the log (also with Ctrl/⌘+Z), and "Reset the whole game" starts a fresh play. In all three cases keep the `play` it gives (for the reset, the host must replace what it kept). An action that does not apply says why and changes nothing.
 Pass `worldSha256` (hex) or `worldBytes` (the .owf file's bytes): without one the viewer warns in the console, cannot check a play against its world, and the play it makes names no hash
-(play.schema.json requires one, so a validator refuses it until the host adds it). The Party button opens the window of characters, parties, the clock and the creatures whose whereabouts are unknown.
+(play.schema.json requires one, so a validator refuses it until the host adds it). `game` (game mode) and `rot` (the DM's turn of the view) are not in the play. A host on `play` and `onAction` gets no storage from the viewer, so it keeps them itself: it reads them from `state` in `onPlay({ state, here, play, party })` (called after mounting and after every change) and gives them back at the next mount as `state: { game, rot }` next to `play`; without them the viewer starts with game mode off and the view not turned. The Party button opens the window of characters, parties, the clock and the creatures whose whereabouts are unknown.
 `view(game, partyId, opts)`, core's player view of a party, and `worldHash(textOrBytes)`, the SHA-256 of a world's file, are exported by the module and on the global `OpenWorldViewer`.
 
 ### The old play state
 
-The state of 0.20 and earlier (SPEC.md Appendix A) is still accepted: with no `play`, `state` is converted once into a play (and `onAction(null, play)` is called). `onChange(state)` still gets the old keys after every change, now with the play in `state.play`: a host that stores the state whole keeps the play, one that drops unknown keys converts again at the next mount and loses what the conversion cannot carry (the clock). New hosts should use `play` and `onAction`. `visited`, `flags` and `leftover` are now read from the game, for the party followed; `game` and `rot` are the viewer's own.
+The state of 0.20 and earlier (SPEC.md Appendix A) is still accepted: with no `play`, `state` is converted once into a play (and `onAction(null, play)` is called). `onChange(state)` still gets the old keys after every change, now with the play in `state.play`: a host that stores the state whole keeps the play, one that drops `play` and gives back only the old keys converts again at the next mount and loses everything those keys cannot express: the characters and parties (the conversion makes one of each), splits and joins, capture and release, attitudes, split groups, `remove` and `place`, `wait`, and the leftover of a journey (PLAY.md §10). New hosts should use `play` and `onAction`. `visited`, `flags` and `leftover` are now read from the game, for the party followed; `game` and `rot` are the viewer's own.
 
 ```js
 {
@@ -132,7 +132,7 @@ with `view(game, partyId, { rename })` (exported by the viewer, or core's `openw
 
 ```js
 const { view } = OpenWorldViewer;
-const seen = view(game, "company", { rename });               // { world, here, visited, night, party }
+const seen = view(game, "company", { rename });               // { world, here, visited, night, party }: the cut world, its place, the places visited, whether it is night, and the party
 send(seen);
 // on a player's device:
 const v = OpenWorldViewer.mount(el, { player: true, world: seen.world, visited: seen.visited, night: seen.night, here: seen.here });
@@ -156,7 +156,7 @@ Or send the play and mount `{ player: true, world, play, party }` (`world` is th
 - Fog of war covers whatever has no known cell, with a soft, irregular edge (behind walls it begins at the wall; on open ground it thins inwards from the outer edge of the cells), made as one image per set of known cells (`--fog`, a hex colour,
   sets its colour). It does not drift.
 - `sharing: true` (or `viewer.setSharing(true)`) shows a "Players see this" box on each thing of a place, ticked when the players of the party followed see it now (core's `view`). Ticking writes `see` (a clue), `give` (a document) or `find` (a hidden thing, or a trap with `detect`) for that party; a thing the party sees when it is there has nothing to write. What is ticked stays: Undo is the way back. Turning sharing on turns game mode on; it never moves the party. With `sharing: true` at mount, game mode stays as saved, and in game mode the page opens on the party's place whatever the address says. Opening the page, `setState`, a reset and ticking game mode back on while sharing never move the party; only the DM going somewhere in game mode does.
-- "Reset the whole game" starts a new log (characters and parties are cleared too). A log cannot un-visit a place, so there is no "Reset visited places".
+- "Reset the whole game" starts a new log (characters and parties are cleared too) and is reported as `onAction(null, play)`: the host must replace the play it kept. A log cannot un-visit a place, so there is no "Reset visited places".
 
 ### Look
 
