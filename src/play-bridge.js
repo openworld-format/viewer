@@ -117,7 +117,7 @@ export function flagActions(key, checked, game) {
   const obj = (id) => game.world.objects.find((o) => o.id === id);
   const one = (...a) => ({ actions: a });
   const never = (words) => ({ error: words });
-  if (parts.length === 3 && parts[2] === "found" && (parts[1] === "a" || parts[1] === "b")) return checked ? one({ do: "find", target: parts[0], side: parts[1] }) : never("what a party found stays found");
+  if (parts.length === 3 && parts[2] === "found" && (parts[1] === "a" || parts[1] === "b")) return checked ? one({ do: "find", target: parts[0], side: parts[1] }) : never("what a party found stays found: use Forget");
   if (parts.length === 3 && parts[1] === "seq") {
     if (!checked) return never("an entry that happened stays used");
     const a = encounterAction(game, parts[0], Number(parts[2]));
@@ -127,7 +127,7 @@ export function flagActions(key, checked, game) {
   const [id, what] = parts, o = obj(id);
   if (!o) return never(`${id} is not in the game`);
   switch (what) {
-    case "found": return checked ? one(o.type === "clue" ? { do: "see", target: id } : { do: "find", target: id }) : never("what a party found stays found");
+    case "found": return checked ? one(o.type === "clue" ? { do: "see", target: id } : { do: "find", target: id }) : never("what a party found stays found: use Forget");
     case "armed": return one({ do: checked ? "arm" : "disarm", trap: id });
     case "lit": return one({ do: checked ? "light" : "put-out", source: id });
     case "shown": {
@@ -146,8 +146,8 @@ export function flagActions(key, checked, game) {
         case "loot":
           if (checked) return one({ do: "take", loot: id });
           return o.parent ? one({ do: "place", object: id, parent: o.parent }) : never("this loot has no place to go back to");
-        case "clue": return checked ? one({ do: "see", target: id }) : never("what a party has seen stays seen");
-        case "document": return checked ? one({ do: "give", document: id }) : never("a document that was given stays given");
+        case "clue": return checked ? one({ do: "see", target: id }) : never("what a party has seen stays seen: use Forget");
+        case "document": return checked ? one({ do: "give", document: id }) : never("a document that was given stays given: use Forget");
         case "event": return checked ? one({ do: "happen", event: id }) : never("an event that happened stays happened");
         case "trap": return one({ do: checked ? "trigger" : "arm", trap: id });
         default: return never(`nothing of type ${o.type} is done`);
@@ -228,18 +228,18 @@ const CODE_TEXT = {
   rolls: "the dice do not match the journey",
   object: "what is added breaks the rules of the world",
   format: "this is not a play file that can be read",
-  world: "this play is not made for this world",
+  world: "this is not the same version of the world",
 };
 /**
  * Why core refused something, in the words of `tr` (a translator: English text in, text out): by the error's `code`. An English reading
- * (`tr` gives the key back) keeps core's own detail, which says more; a code with no sentence here keeps it too.
+ * (`tr` gives the key back) gives core's own detail alone; a translated sentence is followed by it in parentheses; a code with no sentence here gives the detail.
  */
 export function reasonText(error, tr = (s) => s) {
   const key = CODE_TEXT[error?.code];
   const detail = error?.reason ?? error?.message ?? "";
   if (!key) return detail;
   const said = tr(key);
-  return said !== key || !detail ? said : detail;
+  return said === key || !detail ? detail || said : `${said} (${detail})`; // a translation keeps core's detail after it
 }
 
 /** a few words for an action, for "Undo: …": `name(id)` gives an object's name */
