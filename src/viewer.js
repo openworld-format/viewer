@@ -19,7 +19,7 @@ import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSl
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { reasonText, startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -147,6 +147,8 @@ function setLocale(locale) {
 }
 
 const tr = (...a) => t(...a);
+// why core refused: by its error code, in the viewer's language
+const why = (e) => reasonText(e, t);
 
 // escapes text for HTML
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -685,7 +687,7 @@ export function mount(element, options = {}) {
   function beginGame(base, saved, { play, party: wanted } = {}) {
     const g = startGame(base, { play, state: saved, sha256: OPT.worldSha256, bytes: OPT.worldBytes, here: OPT.start });
     GAME = g.game; LOG = g.play; LOCKED = null;
-    if (g.error) LOCKED = g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason);
+    if (g.error) LOCKED = g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", why(g.error)) : t("The play stops at action {0}: {1}", g.error.index + 1, why(g.error));
     PID = party(wanted)?.id ?? GAME.parties[0]?.id ?? null;
     return g;
   }
@@ -746,7 +748,7 @@ export function mount(element, options = {}) {
     const full = NO_PARTY_ACTIONS.has(action.do) || action.party ? action : { ...action, party: PID };
     if (!NO_PARTY_ACTIONS.has(action.do) && !full.party) { say(t("There is no party yet: form one in the Party window.")); return null; }
     const r = PL.apply(GAME, full);
-    if (r.error) { say(t("Not done: {0}", r.error.reason)); if (draw) redrawGame(); return null; }
+    if (r.error) { say(t("Not done: {0}", why(r.error))); if (draw) redrawGame(); return null; }
     say("");
     GAME = r.game;
     LOG = { ...LOG, log: [...LOG.log, full] };
@@ -800,6 +802,12 @@ export function mount(element, options = {}) {
   const checkOf = (o) => (o.visibility === "hidden" ? o.discovery : o.type === "trap" ? o.detect : null);
   // a group that can part: more than one member, in one entry or several
   const members = (o) => (o.creatures || []).reduce((n, c) => n + (c.count || 1), 0);
+  // "forget", for the DM: what the followed party knows of a place, a thing or a hidden side, taken out again (PLAY §6.5). Never for its current place
+  function forgetFlags(target, side, label = "Forget") {
+    const p = !PLAYER && GAME ? party() : null, key = side ? `${target}:${side}` : target;
+    if (!p || key === p.place || !["visited", "found", "seen", "given"].some((l) => p[l].includes(key))) return [];
+    return [{ forget: key, target, side, label: t(label), title: t("The party stops knowing this: it is written in the log (Undo takes it back)") }];
+  }
   function objectFlags(o) {
     const out = [];
     if (needsCheck(o) && o.type !== "clue") out.push({ key: `${o.id}:found`, label: t(o.type === "trap" ? "spotted" : "found"), once: true });
@@ -818,6 +826,7 @@ export function mount(element, options = {}) {
       else out.push({ key: `${o.id}:shown`, label: t("Players see this"), on: playersSee(o.id), once: true });
     }
     if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), on: isLit(o), dead: o.type === "loot" && flagged(`${o.id}:done`) });
+    out.push(...forgetFlags(o.id));
     return out;
   }
   // dealt with: nothing left to do about it
@@ -843,6 +852,7 @@ export function mount(element, options = {}) {
   }
   function flagHtml(f) {
     if (f.words) return `<span class="flag flag-words">${esc(f.words)}</span>`;
+    if (f.forget) return `<button type="button" class="flag flag-btn flag-forget" data-forget="${esc(f.target)}"${f.side ? ` data-fside="${esc(f.side)}"` : ""} title="${esc(f.title)}">${esc(f.label)}</button>`;
     if (f.button) return `<button type="button" class="flag flag-btn" data-act="${esc(f.button)}" data-id="${esc(f.id)}"${f.title ? ` title="${esc(f.title)}"` : ""}>${esc(f.label)}</button>`;
     if (f.attitude) {
       const o = f.attitude;
@@ -1213,7 +1223,7 @@ export function mount(element, options = {}) {
         </div>
       </div>
       ${tr ? `<div class="transition">⇥ ${esc(tr)}</div>` : ""}
-      ${hidden || side.revealed_by ? `<div class="chips">${hidden ? visibilityChips({}, side) : ""}${revealChips(side)}${hidden ? flagBoxes([{ key: sideKey(p, x.here), label: t("found") }]) : ""}</div>` : ""}
+      ${hidden || side.revealed_by ? `<div class="chips">${hidden ? visibilityChips({}, side) : ""}${revealChips(side)}${hidden ? flagBoxes([{ key: sideKey(p, x.here), label: t("found") }, ...forgetFlags(p.id, x.here)]) : ""}</div>` : ""}
       ${side.description ? `<div class="side-desc">${md(side.description)}</div>` : ""}
       ${p.description ? `<div class="meta">${md(p.description)}</div>` : ""}
       ${contents.length ? `<details class="sub"><summary>${esc(sortObjects(contents).map((c) => `${TYPE_LABELS[c.type]}${c.visibility === "hidden" ? t(" (hidden)") : ""}`).join(", "))}</summary>
@@ -3041,7 +3051,7 @@ export function mount(element, options = {}) {
   const objItem = (o) => ({ type: o.type, html: item(`obj:${o.id}`, o.type, nameOf(o), objectFlags(o), typeIcon(o.type), isDone(o) ? " done" : "") });
   const exitLead = (x) => `<span class="ticon t-passage">${exitMark(x.side.direction, screenCell(x.side.direction, viewQ(HERE)), x.p.nature)}</span>`;
   const exitItem = (x) => ({ type: "passage", html: item(`exit:${x.p.id}:${x.here}`, "passage", destLabel(x.other, x.from),
-    x.side.visibility === "hidden" ? [{ key: sideKey(x.p, x.here), label: t("found") }] : [], exitLead(x)) });
+    x.side.visibility === "hidden" ? [{ key: sideKey(x.p, x.here), label: t("found") }, ...forgetFlags(x.p.id, x.here)] : [], exitLead(x)) });
 
   function groups(entries) {
     return GROUPS.filter(([ty]) => entries.some((e) => e.type === ty)).map(([ty, label]) => {
@@ -3140,7 +3150,7 @@ export function mount(element, options = {}) {
     const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
       + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2><p id="light-note" class="light-note" aria-live="polite"></p>
-      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
+      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}${flagBoxes(forgetFlags(locId, undefined, "Forget this place"))}</div>` : ""}
       ${md(loc.description || G?.description)}
       ${G?.notes && !PLAYER ? `<div class="notes">${md(G.notes)}</div>` : ""}
       ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
@@ -3714,7 +3724,7 @@ export function mount(element, options = {}) {
       const pid = o.party ? g.game.parties.find((p) => p.id === o.party)?.id : g.game.parties[0]?.id;
       // a party that ended (or none left) has no view: nothing of the world is shown, never another party's
       if (!pid) return { world: { format: "openworld", version: given.version, world: { title: given.world?.title || "" }, objects: [{ id: "ended", type: "location", name: t("This party has ended"), description: t("This party has ended") }] }, state: { visited: [], flags: {} }, here: "ended" };
-      if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason), true);
+      if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", why(g.error)) : t("The play stops at action {0}: {1}", g.error.index + 1, why(g.error)), true);
       if (pid) {
         const v = viewOf(g.game, pid);
         if (v) return { world: v.world, state: { visited: v.visited, night: v.night, flags: stateOf({ world: v.world }, null).flags }, here: v.here };
@@ -3920,6 +3930,12 @@ export function mount(element, options = {}) {
     const pz = ev.target.closest("[data-pzoom]");
     if (pz) return zoomBy(Number(pz.dataset.pzoom) > 0 ? 1.25 : 0.8);
     if (ev.target.closest("[data-recentre]")) return recentre();
+    const fg = ev.target.closest("[data-forget]");
+    if (fg) {
+      const target = fg.dataset.forget, side = fg.dataset.fside, o = get(target);
+      if (!confirm(t("The party forgets “{0}”? This is written in the log (Undo takes it back).", o ? nameOf(o) : target))) return;
+      return void act({ do: "forget", target, ...(side ? { side } : {}) });
+    }
     const sh = ev.target.closest("[data-show]");
     if (sh && W) return showToPlayers(get(sh.dataset.show));
     if (ev.target.closest("[data-handout-close]")) return byId("handout").close();
@@ -4044,7 +4060,7 @@ export function mount(element, options = {}) {
     if (!box) return;
     // a box is the action that sets what it says; where that does not apply the box goes back (the page is drawn again)
     const r = flagActions(box.dataset.flag, box.checked, GAME);
-    if (r.error) { say(t("Not done: {0}", r.error)); return redrawGame(); }
+    if (r.error) { say(t("Not done: {0}", t(r.error))); return redrawGame(); }
     for (const a of r.actions) if (!act(a, { draw: false })) return redrawGame();
     redrawGame();
   });

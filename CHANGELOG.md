@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.0 — 2026-12-25
+
+Needs openworld-core 0.15 (PLAY 0.3.0).
+
+- **Forget** (`forget`, PLAY §6.5): "Forget this place" on a visited place's card (not for the party's current place), "Forget" on a thing the party found, saw or was given, and on a hidden side found; each with a confirmation, in the log, undone by Undo. French in the "tu" form.
+- **`moveLog`** exported on `OpenWorldViewer` and by the module, with a `locale` option: the `dropped` entries and the `error` get a `text`. The viewer does not move a play itself; a play that does not match the world's hash stays locked and the host decides.
+- **Core's refusals by code**: "Not done: {0}", "The play stops at action {0}: {1}" and `moveLog`'s `text` give a short sentence for each of core's error codes (action, field, unknown-id, wrong-type, party, exists, precondition, no-route, rolls, object, format, world), translated in French; in English it stays core's own detail, and in French core's detail follows the sentence in parentheses.
+- French: "whereabouts unknown" is « disparu », "Reset visited places" is « Effacer les lieux visités » (not « Oublier »), a play is always « partie »; the reasons for unticking a found, seen or given box point to Forget.
+
+- French: "Several places have this name…" says « choisis-en un » (it said « choisissez-en un »); "Whereabouts unknown" is « Disparus » (« Introuvables » read as "can't be found").
+- French: the reasons given when a box cannot be unticked ("what a party found stays found"…) were shown in English inside the French text: they go through `t(...)` and have a "tu" translation. No other "vous" form was found in the locale file.
+
 ## 0.22.0 — 2026-12-25
 
 Needs openworld-core 0.14 (OWF 0.18, PLAY 0.2.0).
