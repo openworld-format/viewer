@@ -7,8 +7,9 @@ Needs openworld-core 0.14 (OWF 0.18, PLAY 0.2.0).
 - **Party window**: "Add a character" can put the new character straight into a party (a select, the party followed by default, or "no party"): `add-character` with `party`. Each character has "Leaves the game" (after a confirmation): `remove-character`. When it was the last of the party followed, that party ends and the view follows another. Characters that left are not offered anywhere.
 - **Knocked out**: creature cards have a "knocked out" box next to "defeated" and "captured" (`knock-out` / `wake`), and a chip. A creature that core's `defeated` covers (dead, knocked out or captured) is dealt with, as defeated ones were: the card and marker look done.
 - **Player screen**: the view shows defeated living creatures with their state; the chips (knocked out, captured, attitude) are drawn for the players too.
-- **Ended parties**: `view(game, partyId)` exported by the viewer gives `null` for a party that is not in the game (core throws), and a player's screen mounted or updated with an ended party shows the first party instead (or the play as sent, when none is left).
-- French strings for all of it.
+- **Ended parties**: `view(game, partyId)` exported by the viewer gives `null` for a party that is not in the game (core throws).
+- **Ended parties, corrected**: a player's screen for a party that ended shows only "This party has ended", no map and nothing of the world (it no longer falls back to another party, whose knowledge it would leak).
+- French for every string added since 0.20 (the Party window, Undo, trips, split and join, "Whereabouts unknown", the bar of refused actions, the door buttons…), in the "tu" form; "Lock" on a door's button is now "Lock the door" ("Lock" was already the noun).
 
 ## 0.21.1 — 2026-12-25
 

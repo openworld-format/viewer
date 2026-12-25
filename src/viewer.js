@@ -898,7 +898,7 @@ export function mount(element, options = {}) {
     const shut = ["locked", "barred"].includes(authoredClosure(p)), open = isOpen(p);
     return `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${open ? " checked" : ""}>${t("open")}</label>`
       + (shut ? `<button type="button" class="flag flag-btn" data-act="unlock" data-id="${esc(p.id)}" title="${esc(t(authoredClosure(p) === "locked" ? "Locked" : "Barred"))}">${t(authoredClosure(p) === "locked" ? "Unlock" : "Lift the bar")}</button>`
-        : !open ? `<button type="button" class="flag flag-btn" data-act="lock" data-id="${esc(p.id)}">${t("Lock")}</button>` : "");
+        : !open ? `<button type="button" class="flag flag-btn" data-act="lock" data-id="${esc(p.id)}">${t("Lock the door")}</button>` : "");
   };
 
   // reflect flags on the page without re-rendering (keeps hover cards and scroll)
@@ -3710,7 +3710,9 @@ export function mount(element, options = {}) {
     const given = typeof o.world === "string" ? JSON.parse(o.world) : o.world;
     if (o.play) {
       const g = startGame(given, { play: o.play, sha256: o.worldSha256, bytes: o.worldBytes });
-      const pid = g.game.parties.find((p) => p.id === o.party)?.id ?? g.game.parties[0]?.id;
+      const pid = o.party ? g.game.parties.find((p) => p.id === o.party)?.id : g.game.parties[0]?.id;
+      // a party that ended (or none left) has no view: nothing of the world is shown, never another party's
+      if (!pid) return { world: { format: "openworld", version: given.version, world: { title: given.world?.title || "" }, objects: [{ id: "ended", type: "location", name: t("This party has ended"), description: t("This party has ended") }] }, state: { visited: [], flags: {} }, here: "ended" };
       if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason), true);
       if (pid) {
         const v = viewOf(g.game, pid);
