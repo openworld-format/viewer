@@ -119,3 +119,10 @@ test("ticking Players see this writes see, give or find", async () => {
   assert.ok(fa("rat:shown", true, g).error);
   assert.equal(describeAction({ do: "open", passage: "door" }, () => "Cellar door"), "open Cellar door");
 });
+
+test("without the hash of the world's file the play names none", () => {
+  const g = startGame(world, {});
+  assert.equal(g.play.world.sha256, undefined);
+  assert.equal(g.error, null);
+  assert.equal(g.game.parties.length, 1);
+});

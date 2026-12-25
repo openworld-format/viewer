@@ -22,7 +22,7 @@ export function parsePlay(play) {
   return isObj(play) && play.format === "openworld-play" && Array.isArray(play.log) ? play : null;
 }
 
-const NO_PARTY = (world, sha) => ({ format: "openworld-play", play: PLAY_VERSION, world: { title: world.world?.title ?? "", version: world.version, sha256: sha }, log: [] });
+const NO_PARTY = (world, sha) => ({ format: "openworld-play", play: PLAY_VERSION, world: { title: world.world?.title ?? "", version: world.version, ...(sha ? { sha256: sha } : {}) }, log: [] });
 
 /**
  * The game to start from. `given` is { play?, state?, sha256?, bytes?, here? }: the play file (an object or its text), or a state of play
@@ -48,15 +48,20 @@ export function startGame(world, given = {}) {
   return bad ? { ...made, error: bad } : made;
 }
 
-// a party at the start, or the old state converted
+let WARNED = false;
+// a party at the start, or the old state converted. Without the hash of the world's file the play does not name one (and does not follow
+// play.schema.json, which requires it): the host should pass `worldSha256` or `worldBytes`
 function fresh(world, sha, given) {
   const state = isObj(given.state) ? given.state : {};
-  const key = sha ?? worldHash(new TextEncoder().encode(JSON.stringify(world)));
+  if (!sha && !WARNED) { WARNED = true; console.warn("openworld-viewer: pass worldBytes or worldSha256 so the play can be checked"); }
   try {
-    const { play, left, game } = convertOldState(world, state, { sha256: key, here: typeof state.party === "string" ? state.party : given.here });
-    return { game, play, from: "converted", converted: true, left, error: null };
+    // core needs a hash to convert; a stand-in is used and taken out of the play again
+    const { play, left } = convertOldState(world, state, { sha256: sha ?? "0".repeat(64), here: typeof state.party === "string" ? state.party : given.here });
+    if (sha) return { game: replay(world, play, {}), play, from: "converted", converted: true, left, error: null };
+    delete play.world.sha256;
+    return { game: replay(world, play, {}), play, from: "converted", converted: true, left, error: null };
   } catch {
-    const play = NO_PARTY(world, key), game = replay(world, play, {});
+    const play = NO_PARTY(world, sha), game = replay(world, play, {});
     return { game, play, from: "none", converted: true, left: [], error: null };
   }
 }
