@@ -88,7 +88,11 @@ export function stateOf(game, party) {
 /** an id for something new: `base`, then `base-2`, `base-3`… the first no object, character or party has (ids are never reused) */
 export function freshId(game, base) {
   const taken = new Set([...game.world.objects.map((o) => o.id), ...game.characters.map((c) => c.id), ...game.parties.map((p) => p.id), ...game.ended]);
-  const root = String(base || "x").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
+  const slug = String(base || "x").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-");
+  let from = 0, to = slug.length;
+  while (from < to && slug[from] === "-") from++;
+  while (to > from && slug[to - 1] === "-") to--;
+  const root = slug.slice(from, to) || "x";
   if (!taken.has(root)) return root;
   for (let n = 2; ; n++) if (!taken.has(`${root}-${n}`)) return `${root}-${n}`;
 }

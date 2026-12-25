@@ -672,7 +672,7 @@ export function mount(element, options = {}) {
     return traitsOf(p, GAME.characters);
   };
   // the game as the viewer reads it: the world index, then the old keys for the party followed
-  function project() {
+  function readGame() {
     const s = stateOf(GAME, party());
     PLAY = { ...PLAY, visited: s.visited, flags: s.flags, night: s.night, leftover: s.leftover };
     if (s.party) PLAY.party = s.party; else delete PLAY.party;
@@ -696,7 +696,7 @@ export function mount(element, options = {}) {
     byId("game").checked = !!PLAY.game;
     const g = beginGame(world, saved, { play: OPT.play, party: OPT.party });
     indexGame();
-    project();
+    readGame();
     if (g.error) say(LOCKED, true);
     // an old state, or none, was turned into a play: the host keeps it from now on
     if (g.converted) setTimeout(() => { if (LOG === g.play) report(null); }, 0);
@@ -753,7 +753,7 @@ export function mount(element, options = {}) {
     if (PID === null || (full.do === "form" && !party())) PID = party(full.party)?.id ?? PID;
     if (!party() && GAME.parties.length) PID = GAME.parties[0].id;
     indexGame();
-    project();
+    readGame();
     report(full);
     if (draw) redrawGame();
     return r;
@@ -3753,7 +3753,7 @@ export function mount(element, options = {}) {
     dropQuestion();
     beginGame(world, null, { play: { ...LOG, log: LOG.log.slice(0, -1) }, party: keep });
     indexGame();
-    project();
+    readGame();
     say(t("Undone: {0}", describeAction(a)));
     report(null);
     redrawPlans();
@@ -3763,7 +3763,7 @@ export function mount(element, options = {}) {
   function followParty(id) {
     if (!party(id)) return;
     PID = id;
-    project();
+    readGame();
     SEE = null;
     savePlay();
     const at = partyId();
@@ -3775,7 +3775,7 @@ export function mount(element, options = {}) {
     beginGame(world, given.state ?? null, { play: given.play, party: given.party });
     if (LOCKED) say(LOCKED, true); else say("");
     indexGame();
-    project();
+    readGame();
     byId("game").checked = !!PLAY.game;
     redrawPlans();
     if (TRAVEL) refreshTravel(false);
@@ -3932,7 +3932,7 @@ export function mount(element, options = {}) {
       LOCKED = null;
       PLAY = freshPlay({ game: PLAY.game, rot: PLAY.rot });
       indexGame();
-      project();
+      readGame();
       report(null);
       redrawPlans();
       if (TRAVEL) refreshTravel(false);
