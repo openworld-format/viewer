@@ -1,0 +1,128 @@
+// The pure part of the viewer's play layer. Run with `npm test` (openworld-core with `./play`, 0.13, must be installed).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { startGame, stateOf, flagActions, traitsOf, rollsFor, rollsOf, clockOf, freshId, minutesUntil, atLargeOf, apply } from "../src/play-bridge.js";
+
+const world = {
+  format: "openworld", version: "0.17", world: { title: "Test hall" },
+  objects: [
+    { id: "hall", type: "location", name: "Hall", shape: "...\n...", description: "A hall." },
+    { id: "cell", type: "location", name: "Cell", shape: "..", parent: "hall" },
+    { id: "rat", type: "mob", name: "Rats", parent: "cell", creatures: [{ name: "Rat", count: 3 }] },
+    { id: "gem", type: "loot", name: "Gem", parent: "cell", items: [{ name: "Gem" }] },
+    { id: "pit", type: "trap", parent: "cell" },
+    { id: "note", type: "clue", parent: "cell", content: "A note." },
+    { id: "king", type: "npc", name: "The king", parent: "hall" },
+  ],
+};
+const SHA = "a".repeat(64);
+
+test("a world with no play starts a party and asks the host to keep the play file", () => {
+  const g = startGame(world, { sha256: SHA });
+  assert.equal(g.converted, true);
+  assert.equal(g.from, "converted");
+  assert.equal(g.game.parties.length, 1);
+  assert.equal(g.play.world.sha256, SHA);
+});
+
+test("an old state is converted once, and a play file replays", () => {
+  const old = startGame(world, { sha256: SHA, state: { visited: ["hall", "cell"], flags: { "rat:done": true, "gem:done": true, "pit:disarmed": true }, party: "cell" } });
+  assert.equal(old.converted, true);
+  const party = old.game.parties[0];
+  assert.equal(party.place, "cell");
+  const s = stateOf(old.game, party);
+  assert.deepEqual(s.visited, ["hall", "cell"]);
+  assert.equal(s.flags["rat:done"], true);
+  assert.equal(s.flags["gem:done"], true);
+  assert.equal(s.flags["pit:disarmed"], true);
+  const again = startGame(world, { sha256: SHA, play: old.play });
+  assert.equal(again.converted, false);
+  assert.equal(again.error, null);
+  assert.deepEqual(stateOf(again.game, again.game.parties[0]), s);
+  const inState = startGame(world, { sha256: SHA, state: { play: old.play } });
+  assert.equal(inState.from, "state");
+});
+
+test("a play file for another world is refused and nothing is written into it", () => {
+  const old = startGame(world, { sha256: SHA });
+  const other = startGame(world, { sha256: "b".repeat(64), play: old.play });
+  assert.equal(other.error.code, "world");
+  assert.equal(other.error.index, null);
+  const bad = startGame(world, { play: { nonsense: true } });
+  assert.equal(bad.error.code, "format");
+});
+
+test("an action that does not apply stops the replay at its index", () => {
+  const g = startGame(world, { sha256: SHA });
+  const play = { ...g.play, log: [...g.play.log, { do: "disarm", party: "party", trap: "pit" }, { do: "disarm", party: "party", trap: "pit" }] };
+  const r = startGame(world, { sha256: SHA, play });
+  assert.equal(r.error.index, g.play.log.length + 1);
+  assert.equal(r.error.code, "precondition");
+});
+
+test("boxes are actions", () => {
+  const g = startGame(world, { sha256: SHA }).game;
+  assert.deepEqual(flagActions("rat:done", true, g).actions, [{ do: "kill", target: "rat" }]);
+  assert.deepEqual(flagActions("rat:done", false, g).actions, [{ do: "revive", target: "rat" }]);
+  assert.deepEqual(flagActions("gem:done", true, g).actions, [{ do: "take", loot: "gem" }]);
+  assert.deepEqual(flagActions("gem:done", false, g).actions, [{ do: "place", object: "gem", parent: "cell" }]);
+  assert.deepEqual(flagActions("pit:armed", false, g).actions, [{ do: "disarm", trap: "pit" }]);
+  assert.deepEqual(flagActions("note:done", true, g).actions, [{ do: "see", target: "note" }]);
+  assert.ok(flagActions("note:done", false, g).error);
+  assert.ok(flagActions("nothing:done", true, g).error);
+  const r = apply(g, { ...flagActions("rat:done", true, g).actions[0], party: "party" });
+  assert.equal(stateOf(r.game, r.game.parties[0]).flags["rat:done"], true);
+});
+
+test("a party travels at its slowest character's pace and sees by its best darkvision", () => {
+  const chars = [
+    { id: "a", name: "A", characteristics: { pace: { size: 24, unit: "mi" }, darkvision: { size: 60, unit: "ft" } } },
+    { id: "b", name: "B", characteristics: { pace: { size: 30, unit: "km" }, darkvision: { size: 30, unit: "m" } } },
+    { id: "c", name: "C" },
+  ];
+  const t = traitsOf({ characters: ["a", "b", "c"] }, chars);
+  assert.deepEqual(t.pace, { size: 30, unit: "km" }); // 24 mi is 38.6 km: B is the slower
+  assert.deepEqual(t.darkvision, { size: 30, unit: "m" }); // 60 ft is 18.3 m: B sees further
+  assert.deepEqual(traitsOf({ characters: ["c"] }, chars), { pace: undefined, darkvision: undefined });
+});
+
+test("the dice of a journey", () => {
+  const seq = [0.5, 0.99, 0.0, 0.5];
+  const random = () => seq.shift();
+  const rolls = rollsFor([{ table: "t", chance: { on: 1, of: 6 }, die: 20 }, { table: "u", chance: null, die: 10 }, { table: "v", chance: { on: 2, of: 6 }, die: 4 }], random);
+  assert.equal(rolls[0].chance, 4);
+  assert.equal(rolls[0].die, undefined);
+  assert.equal(rolls[1].die, 10);
+  assert.equal(rolls[2].chance, 1);
+  assert.equal(rolls[2].die, 3);
+  assert.deepEqual(rollsOf([{ roll: { table: { id: "t" } }, result: { chance: { roll: 2 }, roll: 7 } }, { roll: { table: { id: "u" } }, result: { chance: null, roll: null } }]), [{ table: "t", chance: 2, die: 7 }, { table: "u" }]);
+});
+
+test("the clock, ids, and creatures at large", () => {
+  const g = startGame(world, { sha256: SHA }).game;
+  const p = g.parties[0];
+  assert.deepEqual(clockOf(g, p), { day: 1, time: "06:00", night: false });
+  const later = apply(g, { do: "wait", party: "party", minutes: 13 * 60 + 30 }).game;
+  assert.deepEqual(clockOf(later, later.parties[0]), { day: 1, time: "19:30", night: true });
+  assert.equal(minutesUntil(later, later.parties[0], "06:00"), 10 * 60 + 30);
+  assert.equal(freshId(g, "The Rat King!"), "the-rat-king");
+  assert.equal(freshId(g, "rat"), "rat-2");
+  const gone = apply(g, { do: "remove", party: "party", object: "king" }).game;
+  assert.deepEqual(atLargeOf(gone), [{ id: "king", name: "The king", type: "npc" }]);
+});
+
+test("ticking Players see this writes see, give or find", async () => {
+  const { flagActions: fa, describeAction } = await import("../src/play-bridge.js");
+  const g = startGame(world, { sha256: SHA }).game;
+  assert.deepEqual(fa("note:shown", true, g).actions, [{ do: "see", target: "note" }]);
+  assert.ok(fa("note:shown", false, g).error);
+  assert.ok(fa("rat:shown", true, g).error);
+  assert.equal(describeAction({ do: "open", passage: "door" }, () => "Cellar door"), "open Cellar door");
+});
+
+test("without the hash of the world's file the play names none", () => {
+  const g = startGame(world, {});
+  assert.equal(g.play.world.sha256, undefined);
+  assert.equal(g.error, null);
+  assert.equal(g.game.parties.length, 1);
+});

@@ -1,0 +1,216 @@
+// The viewer's side of play (PLAY.md 0.1.0, openworld-core 0.13 `openworld-core/play`): starting a game from what the host gives, the old
+// play state (SPEC Appendix A) as a view of a game, the action a box on a card stands for, and the small computations a viewer adds to
+// what core gives (a party's pace and darkvision from its characters, the dice of a journey). No DOM here.
+import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, PLAY_VERSION } from "openworld-core/play";
+
+export { replay, apply, atLarge, isNight };
+
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const hexOf = (s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+
+/** the SHA-256 of a world as the host gives it: `sha256` (hex) or `bytes` (the .owf file); else null */
+export function hashOf({ sha256, bytes } = {}) {
+  if (hexOf(sha256)) return sha256;
+  if (bytes instanceof Uint8Array || bytes instanceof ArrayBuffer) return worldHash(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes);
+  if (typeof bytes === "string") return worldHash(new TextEncoder().encode(bytes));
+  return null;
+}
+
+/** a play file as an object (a play file given as text is parsed), or null when it is none */
+export function parsePlay(play) {
+  if (typeof play === "string") { try { play = JSON.parse(play); } catch { return null; } }
+  return isObj(play) && play.format === "openworld-play" && Array.isArray(play.log) ? play : null;
+}
+
+const NO_PARTY = (world, sha) => ({ format: "openworld-play", play: PLAY_VERSION, world: { title: world.world?.title ?? "", version: world.version, ...(sha ? { sha256: sha } : {}) }, log: [] });
+
+/**
+ * The game to start from. `given` is { play?, state?, sha256?, bytes?, here? }: the play file (an object or its text), or a state of play
+ * that holds one (`state.play`), or an old state of play (Appendix A: converted once), or nothing (a party at the start).
+ * Gives { game, play, from, converted, left, error }:
+ *   from       "play", "state" (the play inside the state), "converted" (an old state, or none) or "none" (nothing could be built)
+ *   converted  true when the viewer made the play file, so that the host has to keep it
+ *   left       what the conversion left out (convertOldState's `left`)
+ *   error      a PlayError when the play file could not be used: `index` is the action it stopped at (the game is as it stood before it),
+ *              or null when the file is not for this world or not a play file (the game is then a fresh one that must not be written)
+ */
+export function startGame(world, given = {}) {
+  const sha = hashOf(given);
+  const options = { ...(sha ? { sha256: sha } : {}) };
+  const own = parsePlay(given.play) ?? (isObj(given.state) ? parsePlay(given.state.play) : null);
+  const bad = given.play !== undefined && given.play !== null && !own ? { code: "format", reason: "not a play file: `format` and `log` are needed", index: null } : null;
+  if (own && !bad) {
+    const game = replay(world, own, options);
+    if (game.world) return { game, play: own, from: given.play ? "play" : "state", converted: false, left: [], error: game.error ?? null };
+    return { ...fresh(world, sha, given), error: game.error, play: own, from: "none-bad" };
+  }
+  const made = fresh(world, sha, given);
+  return bad ? { ...made, error: bad } : made;
+}
+
+let WARNED = false;
+// a party at the start, or the old state converted. Without the hash of the world's file the play does not name one (and does not follow
+// play.schema.json, which requires it): the host should pass `worldSha256` or `worldBytes`
+function fresh(world, sha, given) {
+  const state = isObj(given.state) ? given.state : {};
+  if (!sha && !WARNED) { WARNED = true; console.warn("openworld-viewer: pass worldBytes or worldSha256 so the play can be checked"); }
+  try {
+    const { play, left } = convertOldState(world, state, { ...(sha ? { sha256: sha } : {}), here: typeof state.party === "string" ? state.party : given.here });
+    return { game: replay(world, play, {}), play, from: "converted", converted: true, left, error: null };
+  } catch {
+    const play = NO_PARTY(world, sha), game = replay(world, play, {});
+    return { game, play, from: "none", converted: true, left: [], error: null };
+  }
+}
+
+/**
+ * Appendix A's keys as a game says them, for the parts of the viewer that read them: `{ visited, flags, party, night, leftover }` for one
+ * party (`party` is its place). Nothing is stored in it that the game does not say: a world as prepared has no flags.
+ */
+export function stateOf(game, party) {
+  const flags = {};
+  for (const o of game.world.objects) {
+    const id = o.id;
+    if ((o.type === "mob" || o.type === "npc") && o.alive === false) flags[`${id}:done`] = true;
+    else if (o.type === "loot" && o.taken === true) flags[`${id}:done`] = true;
+    else if (o.type === "trap" && o.armed === false) flags[`${id}:disarmed`] = true;
+    else if (o.type === "event" && o.happened === true) flags[`${id}:done`] = true;
+    else if (o.type === "encounter-table" && Array.isArray(o.used)) for (const i of o.used) flags[`${id}:seq:${i}`] = true;
+  }
+  if (!party) return { visited: [], flags, party: null, night: false, leftover: 0 };
+  const kind = new Map(game.world.objects.map((o) => [o.id, o.type]));
+  for (const k of party.found) flags[`${k}:found`] = true;
+  for (const id of party.seen) if (kind.get(id) === "clue") { flags[`${id}:found`] = true; flags[`${id}:done`] = true; }
+  for (const id of party.given) flags[`${id}:done`] = true;
+  return { visited: [...party.visited], flags, party: party.place, night: isNight(game, party), leftover: party.leftover || 0 };
+}
+
+/** an id for something new: `base`, then `base-2`, `base-3`… the first no object, character or party has (ids are never reused) */
+export function freshId(game, base) {
+  const taken = new Set([...game.world.objects.map((o) => o.id), ...game.characters.map((c) => c.id), ...game.parties.map((p) => p.id), ...game.ended]);
+  const slug = String(base || "x").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-");
+  let from = 0, to = slug.length;
+  while (from < to && slug[from] === "-") from++;
+  while (to > from && slug[to - 1] === "-") to--;
+  const root = slug.slice(from, to) || "x";
+  if (!taken.has(root)) return root;
+  for (let n = 2; ; n++) if (!taken.has(`${root}-${n}`)) return `${root}-${n}`;
+}
+
+/** the `encounter` action for an entry of a table: a template the entry brings is made an instance with an id of its own; null when the table has no such entry */
+export function encounterAction(game, table, index) {
+  const t = game.world.objects.find((o) => o.id === table), entry = t?.entries?.[index];
+  if (!entry) return null;
+  const mob = typeof entry.mob === "string" ? game.world.objects.find((o) => o.id === entry.mob) : null;
+  return { do: "encounter", table, entry: index, ...(mob?.template === true ? { add: freshId(game, `${mob.id}-1`) } : {}) };
+}
+
+/** what a box (a key of the old state) stands for, as the action that sets it: { actions } or { error } (nothing to write when it is so already: { actions: [] }) */
+export function flagActions(key, checked, game) {
+  const parts = key.split(":");
+  const obj = (id) => game.world.objects.find((o) => o.id === id);
+  const one = (...a) => ({ actions: a });
+  const never = (words) => ({ error: words });
+  if (parts.length === 3 && parts[2] === "found" && (parts[1] === "a" || parts[1] === "b")) return checked ? one({ do: "find", target: parts[0], side: parts[1] }) : never("what a party found stays found");
+  if (parts.length === 3 && parts[1] === "seq") {
+    if (!checked) return never("an entry that happened stays used");
+    const a = encounterAction(game, parts[0], Number(parts[2]));
+    return a ? one(a) : never(`${parts[0]} has no entry ${parts[2]}`);
+  }
+  if (parts.length !== 2) return never(`no action for ${key}`);
+  const [id, what] = parts, o = obj(id);
+  if (!o) return never(`${id} is not in the game`);
+  switch (what) {
+    case "found": return checked ? one(o.type === "clue" ? { do: "see", target: id } : { do: "find", target: id }) : never("what a party found stays found");
+    case "armed": return one({ do: checked ? "arm" : "disarm", trap: id });
+    case "lit": return one({ do: checked ? "light" : "put-out", source: id });
+    case "shown": {
+      if (!checked) return never("what the players have been shown stays shown: use Undo");
+      if (o.type === "clue") return one({ do: "see", target: id });
+      if (o.type === "document") return one({ do: "give", document: id });
+      if (o.visibility === "hidden" || (o.type === "trap" && o.detect)) return one({ do: "find", target: id });
+      return never("the players see this when the party is there: there is nothing to write");
+    }
+    case "captured": return one({ do: checked ? "capture" : "release", target: id });
+    case "alive": return one({ do: checked ? "revive" : "kill", target: id });
+    case "done":
+      switch (o.type) {
+        case "mob": case "npc": return one({ do: checked ? "kill" : "revive", target: id });
+        case "loot":
+          if (checked) return one({ do: "take", loot: id });
+          return o.parent ? one({ do: "place", object: id, parent: o.parent }) : never("this loot has no place to go back to");
+        case "clue": return checked ? one({ do: "see", target: id }) : never("what a party has seen stays seen");
+        case "document": return checked ? one({ do: "give", document: id }) : never("a document that was given stays given");
+        case "event": return checked ? one({ do: "happen", event: id }) : never("an event that happened stays happened");
+        case "trap": return one({ do: checked ? "trigger" : "arm", trap: id });
+        default: return never(`nothing of type ${o.type} is done`);
+      }
+    default: return never(`no action for ${key}`);
+  }
+}
+
+// ---------- the characteristics of a party ----------
+const METRES = { ft: 0.3048, m: 1, km: 1000, mi: 1609.344 };
+const isDistance = (d) => isObj(d) && Number.isFinite(d.size) && d.size > 0 && typeof d.unit === "string" && d.unit in METRES;
+const metres = (d) => d.size * METRES[d.unit];
+
+/**
+ * What a party travels and sees with, from its characters, as the host would work it out unless it says otherwise: the pace of its slowest
+ * character, the darkvision of its best. `{ pace?, darkvision? }`, each a distance `{ size, unit }` or absent when no character has one.
+ */
+export function traitsOf(party, characters) {
+  const mine = (party?.characters ?? []).map((id) => characters.find((c) => c.id === id)).filter(Boolean);
+  const pick = (key, better) => {
+    let best = null;
+    for (const c of mine) { const d = c.characteristics?.[key]; if (isDistance(d) && (!best || better(metres(d), metres(best)))) best = d; }
+    return best ? { size: best.size, unit: best.unit } : undefined;
+  };
+  return { pace: pick("pace", (a, b) => a < b), darkvision: pick("darkvision", (a, b) => a > b) };
+}
+
+// ---------- dice ----------
+const die = (random, sides) => 1 + Math.min(sides - 1, Math.floor(random() * sides));
+
+/** the dice a journey asks for (core's `journey().rolls`), rolled: the `rolls` of a `go` with `travel` */
+export function rollsFor(asks, random) {
+  return asks.map((ask) => {
+    const chance = ask.chance ? die(random, ask.chance.of) : undefined;
+    const brings = !ask.chance || chance <= ask.chance.on;
+    const d = ask.die && brings ? die(random, ask.die) : undefined;
+    return { table: ask.table, ...(chance !== undefined ? { chance } : {}), ...(d !== undefined ? { die: d } : {}) };
+  });
+}
+
+/** the `rolls` of a `go` for what the viewer rolled itself: [{ roll: { table }, result }] as `rollTable` gave them */
+export function rollsOf(results) {
+  return results.map(({ roll, result }) => ({ table: roll.table.id, ...(result.chance ? { chance: result.chance.roll } : {}), ...(Number.isInteger(result.roll) ? { die: result.roll } : {}) }));
+}
+
+// ---------- time ----------
+const minutesOf = (hhmm) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? "")); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const pad = (n) => String(n).padStart(2, "0");
+
+/** a party's clock in words: { day (from 1), time ("14:30"), night } */
+export function clockOf(game, party) {
+  const start = minutesOf(game.start) ?? dayOf(game.world).dawnMinutes, total = start + party.clock;
+  const t = timeOfDay(game, party);
+  return { day: Math.floor(total / 1440) + 1, time: `${pad(Math.floor(t / 60))}:${pad(Math.floor(t % 60))}`, night: isNight(game, party) };
+}
+
+/** the minutes to wait for the time of day to be `hhmm`, or null: used by the quick buttons ("until dawn") */
+export function minutesUntil(game, party, hhmm) {
+  const to = minutesOf(hhmm);
+  if (to === null) return null;
+  const left = (to - timeOfDay(game, party) + 1440) % 1440;
+  return left === 0 ? 1440 : left;
+}
+
+/** the mobs and npcs at large in a game's copy: [{ id, name, type }] */
+export const atLargeOf = (game) => atLarge(game.world).map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
+
+/** a few words for an action, for "Undo: …": `name(id)` gives an object's name */
+export function describeAction(a, name = (id) => id) {
+  const target = a.passage ?? a.trap ?? a.loot ?? a.target ?? a.source ?? a.event ?? a.document ?? a.object ?? a.group ?? a.to ?? a.table ?? a.character ?? a.party;
+  const id = typeof target === "string" ? name(target) : "";
+  return `${a.do}${id ? ` ${id}` : ""}${a.do === "wait" ? ` ${a.minutes} min` : ""}`;
+}

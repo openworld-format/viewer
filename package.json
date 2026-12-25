@@ -1,6 +1,6 @@
 {
   "name": "openworld-viewer",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Embeddable viewer for OpenWorld Format (.owf) tabletop RPG worlds: floor plans, hexcrawls, passages, NPCs, mobs and quests, with play state kept by the host page.",
   "license": "MIT",
   "author": "Gavrilo Bozovic",
@@ -50,6 +50,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node --test test/",
     "prepare": "node scripts/build.mjs",
     "demo": "node scripts/build.mjs && node scripts/serve.mjs"
   },
@@ -60,7 +61,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "openworld-core": "^0.12.0",
+    "openworld-core": "^0.13.0",
     "openworld-map": "^0.1.0"
   }
 }

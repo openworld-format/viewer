@@ -4,23 +4,24 @@
 //
 //   const viewer = OpenWorldViewer.mount(element, { world, state, onChange, … });
 //
-// The host page owns the world and the play state (SPEC.md Appendix A): the viewer reads the
-// state it is given and reports every change through onChange. Without onChange it keeps the
-// state in localStorage. One viewer per page: mounting again replaces the previous one.
+// The host page owns the world as prepared and the play (PLAY.md): a play file, the characters and the log of what the parties did. The
+// viewer replays it into the game's copy of the world, shows that for one party, and applies everything the DM changes as an action
+// (openworld-core/play), reported through onAction. The old play state (SPEC.md Appendix A, `state` and `onChange`) is still read, converted
+// once, and still written. Without a host that keeps it, the play is kept in localStorage.
+// One viewer per page: mounting again replaces the previous one.
 import "openworld-core/shape";
 import { readWorld } from "openworld-core";
-import * as coreAll from "openworld-core";
 import { gestures, groundPaths, groundPatterns, GROUNDS, TERRAIN_KINDS } from "openworld-map";
 import { LOCALES } from "./locales.js";
 import { project, middle, rolled, between, slack } from "./round.js";
 import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
   MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
-import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, veilSvg } from "./light.js";
+import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
+import * as PL from "openworld-core/play";
+import { startGame, stateOf, flagActions, encounterAction, describeAction, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
-// core 0.11 and later; read by name so that an older core still builds
-const playersSeeOf = coreAll["playersSee"];
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
 
 const DIRS = {
@@ -115,7 +116,7 @@ const CLOSURES = { closed: "closed", locked: "locked", barred: "barred" };
 const RARITIES = {
   common: "common", uncommon: "uncommon", rare: "rare", "very-rare": "very rare", legendary: "legendary", artifact: "artifact",
 };
-const ATTITUDES = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };
+const ATTITUDES = { allied: "allied", friendly: "friendly", neutral: "neutral", wary: "wary", hostile: "hostile" };
 // passages that are in the floor or ceiling when they go up or down (§8.7, from 0.6)
 const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
 // kinds of ground, each with its colour (SPEC §7.6, from OWF 0.10)
@@ -168,15 +169,18 @@ function template(opts) {
       <summary class="btn" title="${t("Every place, and the places inside it")}">${t("Places")}</summary>
       <div class="menu-list tree-list"><nav id="tree" aria-label="${t("Places")}"></nav></div>
     </details>`}
+    ${opts.player ? "" : `<button class="btn undo-btn" type="button" data-undo hidden></button>`}
+    ${opts.player ? "" : `<button class="btn party-open" type="button" data-party-open title="${t("Characters, parties, the clock, and who is where")}">${t("Party")}<span class="party-count" hidden></span></button>`}
     ${opts.player && !actions ? "" : `<details class="menu">
       <summary class="btn">${t("Menu")}</summary>
       <div class="menu-list">
-        ${opts.player ? actions : `<button class="btn" data-reset="visited">${t("Reset visited places")}</button>
-        <button class="btn" data-reset="all">${t("Reset the whole game")}</button>
+        ${opts.player ? actions : `<button class="btn" data-reset="all">${t("Reset the whole game")}</button>
         ${actions ? `<hr>${actions}` : ""}`}
       </div>
     </details>`}
   </header>
+
+  <div id="play-msg" class="play-msg" role="alert" hidden><span></span><button type="button" class="travel-x" data-msg-close aria-label="${t("Close")}">×</button></div>
 
   <div class="crumbbar">
     <nav id="breadcrumb" class="breadcrumb"></nav>
@@ -212,7 +216,8 @@ function template(opts) {
     <section id="light" class="light" aria-label="${t("Light")}" hidden>
       <div class="travel-head"><h2>${t("Light")}</h2><button class="travel-x" type="button" data-light-close aria-label="${t("Close")}" title="${t("Close ( Esc )")}">×</button></div>
       <label class="travel-check"${opts.player ? " hidden" : ""}><input id="light-shade" type="checkbox"> ${t("Shade the plan by how lit it is")}</label>
-      <label class="travel-field"${opts.player ? " hidden" : ""}><span>${t("Time of day")}</span><select id="light-day"><option value="day">${t("Day")}</option><option value="night">${t("Night")}</option></select></label>
+      <div class="travel-field light-clock"${opts.player ? " hidden" : ""}><span>${t("Time of day")}</span><b id="light-clock"></b></div>
+      <div class="travel-row light-wait"${opts.player ? " hidden" : ""}><button class="btn" type="button" data-wait="60">${t("Wait 1 hour")}</button><button class="btn" type="button" data-wait="480">${t("Rest 8 hours")}</button><button class="btn" type="button" data-wait="dawn">${t("Until dawn")}</button><button class="btn" type="button" data-wait="dusk">${t("Until dusk")}</button></div>
       <fieldset class="travel-who"><legend>${t(opts.player ? "You carry" : "The party carries")}</legend>
         <select id="light-carry" aria-label="${t("The party carries")}">${Object.keys(CARRIED).map((k) => `<option value="${k}">${t({ none: "nothing", candle: "a candle", torch: "a torch", lamp: "a lamp", lantern: "a lantern", own: "own distances" }[k])}</option>`).join("")}</select>
         <div class="travel-row" id="light-own" hidden><label for="light-bright">${t("Bright to")}</label><input id="light-bright" type="number" min="0" step="any" inputmode="decimal"></div>
@@ -286,6 +291,11 @@ function template(opts) {
     <form method="dialog"><button class="btn" data-handout-close>${t("Close")}</button></form>
   </dialog>
 
+  <dialog id="party-dlg" class="handout-dialog party-dialog" aria-label="${t("Party")}">
+    <div class="party-body"></div>
+    <form method="dialog"><button class="btn" data-party-close>${t("Close")}</button></form>
+  </dialog>
+
   <dialog id="way-pick" class="handout-dialog pass-dialog" aria-label="${t("Which way?")}">
     <div class="pass-body"></div>
     <form method="dialog"><button class="btn" value="cancel">${t("Cancel")}</button></form>
@@ -311,9 +321,18 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  * Shows a world in `element`.
  * @param {Element|string} element  the element to draw into (or a CSS selector); give it a height
  * @param {object} options
- *   world        the world: an .owf exchange object (SPEC.md §14.1), or its JSON text (required)
- *   state        the play state to start from: { visited: [ids], flags: { "<id>:done": true, … }, game, rot }
- *   onChange     (state) => {}: called with a copy of the play state after every change. When given,
+ *   world        the world as prepared: an .owf exchange object (SPEC.md §14.1), or its JSON text (required)
+ *   play         the play file to show (PLAY.md §3): an object, or its JSON text. It must be for `world`
+ *   party        the id of the party the view follows (default: the first)
+ *   worldSha256  the SHA-256 (64 hex digits) of the bytes of the world's .owf file, or `worldBytes` (those bytes): the play's hash is checked against it
+ *   onAction     (action, play) => {}: called after every action the DM's changes made, with the action and the whole updated play file to keep.
+ *                With `action` null: the viewer made or converted the play (no `play` was given) and the host should keep it. When given
+ *                (or `onChange`), the host keeps the play and the viewer stores nothing
+ *   partyTraits  (party, characters) => { pace?, darkvision? }: what the party travels and sees with, when it is not the pace of its slowest
+ *                character and the darkvision of its best
+ *   carried      (party) => [{ source?, bright?, dim?, unit? }]: the lights the party carries (default: what the Light panel says)
+ *   state        an old play state to start from (SPEC.md Appendix A: { visited, flags, game, rot… }): converted once into a play
+ *   onChange     (state) => {}: called with a copy of the old play state (with the play in `state.play`) after every change. When given,
  *                the host keeps the state and the viewer stores nothing.
  *   storageKey   without onChange, the localStorage key the state is kept under
  *                (default "openworld-viewer:play:<world title>"); false: keep nothing
@@ -327,7 +346,7 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   setTitle     false: leave document.title alone (default: the place or scene shown)
  *   random       () => number in [0, 1): the dice for the random encounters of a journey ("Set out"). Default: the
  *                browser's crypto.getRandomValues. Give your own to roll the same dice every time (tests)
- * @returns {{ getState, setState, go, destroy, world }}
+ * @returns {{ getState, setState, getPlay, setPlay, apply, party, parties, go, destroy, world }}
  */
 export function mount(element, options = {}) {
   const ROOT = typeof element === "string" ? document.querySelector(element) : element;
@@ -340,7 +359,7 @@ export function mount(element, options = {}) {
   const OPT = { ...options };
   if (PLAYER) { OPT.gameToggle = false; OPT.onOpenFile = null; OPT.onChange = null; OPT.storageKey = false; }
   setLocale(OPT.locale);
-  const world = typeof OPT.world === "string" ? JSON.parse(OPT.world) : OPT.world;
+  let world = typeof OPT.world === "string" ? JSON.parse(OPT.world) : OPT.world;
   if (!world || !Array.isArray(world.objects)) throw new Error(t("This file is not a valid OpenWorld Format file."));
 
   MOUNTED.get(ROOT)?.destroy(); // the same element mounted again: the viewer in it goes first (a player's screen is not the page's one viewer)
@@ -620,32 +639,70 @@ export function mount(element, options = {}) {
     });
   }
 
-  // ---------- play state ----------
-  // Kept by the host page (options.state and onChange), or else in this browser (localStorage), per
-  // world. Keys as in SPEC.md Appendix A: "<id>:done", "<passage>:<a|b>:found", "<passage>:open"…
+  // ---------- play ----------
+  // The game is core's (openworld-core/play): the game's copy of the world, the characters and the parties, rebuilt from the play file (the log)
+  // and moved on one action at a time (`act`). The viewer's own reading of Appendix A's keys (`PLAY`: visited, flags, party, night, leftover)
+  // is a view of the game for the party it follows, made again after every action; `game` and `rot` (game mode, the DM's turn of the view)
+  // are the viewer's own. The host keeps the play (onAction), or the old state (onChange, with the play in `state.play`), or else the browser does.
 
   const freshPlay = (s) => {
     const p = { game: false, visited: [], flags: {}, rot: 0, ...(s ? JSON.parse(JSON.stringify(s)) : {}) };
+    delete p.play;
     if (!Array.isArray(p.visited)) p.visited = [];
     if (!p.flags || typeof p.flags !== "object") p.flags = {};
     // what is left of the progress to the next random encounter of a journey (SPEC §13.11): 0 ≤ leftover < 1, kept when above 0
     p.leftover = cleanLeftover(p.leftover);
     if (!p.leftover) delete p.leftover;
-    if (p.night !== true) delete p.night; // it is day, unless the game says it is night (the light control)
+    if (p.night !== true) delete p.night; // it is day, unless the game says it is night
     return p;
   };
   let PLAY = freshPlay();
   let VISITED = new Set();
-  let HERE = null, CAME_FROM = null; // where the party is, and where it was before
-  const storageKey = () => (PLAYER || OPT.onChange || OPT.storageKey === false ? null : OPT.storageKey || `openworld-viewer:play:${W.info.title || "world"}`);
+  let HERE = null, CAME_FROM = null; // where the DM is looking, and where it was before
+  let GAME = null, LOG = null; // the game, and the play file it comes from (a new object after every action)
+  let PID = null; // the party the view follows
+  let LOCKED = null; // why nothing can be written: the log stops at an action that does not apply, or is for another world
+  const hostKeeps = () => !!(OPT.onChange || OPT.onAction);
+  const storageKey = () => (PLAYER || hostKeeps() || OPT.storageKey === false ? null : OPT.storageKey || `openworld-viewer:play:${W.info.title || "world"}`);
+  const party = (id = PID) => (GAME ? GAME.parties.find((p) => p.id === id) ?? null : null);
+  const traits = () => {
+    const p = party();
+    if (!p) return {};
+    if (typeof OPT.partyTraits === "function") { try { const r = OPT.partyTraits(JSON.parse(JSON.stringify(p)), JSON.parse(JSON.stringify(GAME.characters))); if (r && typeof r === "object") return r; } catch (err) { console.error(err); } }
+    return traitsOf(p, GAME.characters);
+  };
+  // the game as the viewer reads it: the world index, then the old keys for the party followed
+  function readGame() {
+    const s = stateOf(GAME, party());
+    PLAY = { ...PLAY, visited: s.visited, flags: s.flags, night: s.night, leftover: s.leftover };
+    if (s.party) PLAY.party = s.party; else delete PLAY.party;
+    if (!PLAY.night) delete PLAY.night;
+    if (!PLAY.leftover) delete PLAY.leftover;
+    VISITED = new Set(PLAY.visited);
+    SEE = null;
+  }
+  // the game and the party to follow, from what the host gave: a play, a state that holds one, an old state (converted), or nothing
+  function beginGame(base, saved, { play, party: wanted } = {}) {
+    const g = startGame(base, { play, state: saved, sha256: OPT.worldSha256, bytes: OPT.worldBytes, here: OPT.start });
+    GAME = g.game; LOG = g.play; LOCKED = null;
+    if (g.error) LOCKED = g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason);
+    PID = party(wanted)?.id ?? GAME.parties[0]?.id ?? null;
+    return g;
+  }
   function loadPlay() {
     let saved = OPT.state;
     if (!saved && storageKey()) { try { saved = JSON.parse(localStorage.getItem(storageKey()) || "null"); } catch { /* private mode etc. */ } }
     PLAY = freshPlay(saved);
-    VISITED = new Set(PLAY.visited);
     byId("game").checked = !!PLAY.game;
+    const g = beginGame(world, saved, { play: OPT.play, party: OPT.party });
+    indexGame();
+    readGame();
+    if (g.error) say(LOCKED, true);
+    // an old state, or none, was turned into a play: the host keeps it from now on
+    if (g.converted) setTimeout(() => { if (LOG === g.play) report(null); }, 0);
+    return g;
   }
-  const snapshot = () => { PLAY.visited = [...VISITED]; return JSON.parse(JSON.stringify(PLAY)); };
+  const snapshot = () => { PLAY.visited = [...VISITED]; const s = JSON.parse(JSON.stringify(PLAY)); if (LOG && !PLAYER) s.play = JSON.parse(JSON.stringify(LOG)); return s; };
   function savePlay() {
     if (PLAYER) return; // a player's screen writes nothing: not to the host, not to the browser
     SEE = null;
@@ -654,14 +711,71 @@ export function mount(element, options = {}) {
     else if (storageKey()) try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch { /* not saved, still works */ }
     notifyPlay(state);
   }
-  // onPlay({ state, here }): after mounting and after every change of the state or of the party's place; it does not take the storage away from the viewer
+  // onAction(action, play): after an action applied (action null: the viewer made the play, or began it afresh)
+  function report(action) {
+    if (PLAYER) return;
+    savePlay();
+    if (OPT.onAction) { try { OPT.onAction(action ? JSON.parse(JSON.stringify(action)) : null, LOG); } catch (err) { console.error(err); } }
+  }
+  // onPlay({ state, here, play, party }): after mounting and after every change of the state or of the party's place; it does not take the storage away from the viewer
   function notifyPlay(state = snapshot()) {
     if (!OPT.onPlay || PLAYER) return;
-    try { OPT.onPlay({ state, here: partyId() }); } catch (err) { console.error(err); }
+    try { OPT.onPlay({ state, here: partyId(), play: LOG, party: PID }); } catch (err) { console.error(err); }
   }
   const partyOf = () => (PLAYER ? PARTY : partyId());
   // the party's place in the state of play, when it is a place of this world
   const partyId = () => (PLAY.party && get(PLAY.party)?.type === "location" ? PLAY.party : null);
+
+  // A message for the DM: an action that did not apply, a play that cannot be used
+  let SAY_TIMER = null;
+  function say(text, stay) {
+    const box = byId("play-msg");
+    if (!box) return;
+    clearTimeout(SAY_TIMER);
+    box.firstElementChild.textContent = text || "";
+    box.hidden = !text;
+    if (text && !stay) SAY_TIMER = setTimeout(() => { box.hidden = true; }, 9000);
+  }
+  CLEANUP.push(() => clearTimeout(SAY_TIMER));
+  const NO_PARTY_ACTIONS = new Set(["add-character", "set-characteristics"]);
+  // One action, for the party followed unless it names one: applied by core, kept in the log, reported to the host. Where it does not apply
+  // nothing changes and the DM is told why. `draw: false` leaves the page as it is (a move that is part of drawing it). Gives core's result, or null.
+  function act(action, { draw = true } = {}) {
+    if (PLAYER) return null;
+    if (LOCKED) { say(LOCKED, true); if (draw) redrawGame(); return null; }
+    const full = NO_PARTY_ACTIONS.has(action.do) || action.party ? action : { ...action, party: PID };
+    if (!NO_PARTY_ACTIONS.has(action.do) && !full.party) { say(t("There is no party yet: form one in the Party window.")); return null; }
+    const r = PL.apply(GAME, full);
+    if (r.error) { say(t("Not done: {0}", r.error.reason)); if (draw) redrawGame(); return null; }
+    say("");
+    GAME = r.game;
+    LOG = { ...LOG, log: [...LOG.log, full] };
+    if (PID === null || (full.do === "form" && !party())) PID = party(full.party)?.id ?? PID;
+    if (!party() && GAME.parties.length) PID = GAME.parties[0].id;
+    indexGame();
+    readGame();
+    report(full);
+    if (draw) redrawGame();
+    return r;
+  }
+  // after an action: the page again from the game, keeping what the DM has open (cards, scroll, the focus)
+  function redrawGame() {
+    if (!HERE || !W) return;
+    const focus = document.activeElement?.closest?.("[data-flag], [data-door]");
+    const key = focus ? (focus.dataset.flag ? `[data-flag="${CSS.escape(focus.dataset.flag)}"]` : `[data-door="${CSS.escape(focus.dataset.door)}"]`) : null;
+    const open = [...ROOT.querySelectorAll(".item.open[data-item]")].map((el) => el.dataset.item);
+    const scrolls = ["side", "detail"].map((id) => byId(id).scrollTop);
+    if (GLIDE) { const G = GLIDE; GLIDE = null; cancelAnimationFrame(G.raf); endGlide(G); }
+    snapshotPlan();
+    PREV = null; // the same place: no zoom through
+    quiet(() => render(HERE));
+    for (const k of open) { const el = ROOT.querySelector(`.item[data-item="${CSS.escape(k)}"]`); if (el) setItem(el, true); }
+    ["side", "detail"].forEach((id, i) => { byId(id).scrollTop = scrolls[i]; });
+    if (key) ROOT.querySelector(key)?.focus({ preventScroll: true });
+    if (TRAVEL) refreshTravel(false);
+    if (!byId("light").hidden) syncLightForm();
+    refreshParty();
+  }
   // A move that is not the DM walking there (opening the page, replacing the state, a reset, switching sharing on) marks nothing as
   // visited and never moves the party: what the players see changes only when the DM goes somewhere in game mode.
   let PASSIVE = false;
@@ -670,42 +784,88 @@ export function mount(element, options = {}) {
   const quietGo = (id) => { SET_HASH = `#${encodeURIComponent(id)}`; try { history.replaceState(null, "", SET_HASH); } catch { /* no history here */ } quiet(() => view(id)); };
 
   const flagged = (key) => !!PLAY.flags[key];
-  // sharing with the players (OPT.sharing, setSharing): a box on each thing says whether they see it, as core's playersSee says for the state as it is
+  // sharing with the players (OPT.sharing, setSharing): a line on each thing says whether the players of the party followed see it, as core's `view` has it
   let SHARING = false, SEE = null;
-  // what the players will see once they are in the place shown (`assume`), so that a room can be prepared before the party arrives:
-  // { things, blocked }, `blocked` being what no box can show (inside something not found yet)
-  const seeNow = (flags = PLAY.flags) => playersSeeOf(world, { ...snapshot(), flags }, { here: partyId(), assume: HERE && !isHub(get(HERE)) && !isGroup(get(HERE)) ? [HERE] : [] });
+  // { things, blocked }: the ids the players of the party followed see now
+  const seeNow = () => {
+    let ids = [];
+    try { if (GAME && PID) ids = PL.view(GAME, PID).world.objects.map((o) => o.id); } catch (err) { console.error(err); }
+    return { things: new Set(ids), blocked: new Set() };
+  };
   const playersSee = (id) => (SEE ??= seeNow()).things.has(id);
-  const seeBlocked = (id) => !!(SEE ??= seeNow()).blocked?.has(id);
-  const DONE_LABELS = { trap: "triggered", clue: "seen", loot: "taken", mob: "defeated", event: "happened", document: "given" };
+  const DONE_LABELS = { clue: "seen", loot: "taken", mob: "defeated", npc: "dead", event: "happened", document: "given" };
+  const ATTITUDE_LIST = ["hostile", "wary", "neutral", "friendly", "allied"];
   // needs a check to be noticed: hidden, or a trap with a way to spot it
   const needsCheck = (o) => o.visibility === "hidden" || (o.type === "trap" && !!o.detect);
   const checkOf = (o) => (o.visibility === "hidden" ? o.discovery : o.type === "trap" ? o.detect : null);
+  // a group that can part: more than one member, in one entry or several
+  const members = (o) => (o.creatures || []).reduce((n, c) => n + (c.count || 1), 0);
   function objectFlags(o) {
     const out = [];
-    if (needsCheck(o)) out.push({ key: `${o.id}:found`, label: t(o.type === "trap" ? "spotted" : "found") });
-    if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]) });
-    if (o.type === "trap") out.push({ key: `${o.id}:disarmed`, label: t("disarmed") });
+    if (needsCheck(o) && o.type !== "clue") out.push({ key: `${o.id}:found`, label: t(o.type === "trap" ? "spotted" : "found"), once: true });
+    if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]), once: o.type === "clue" || o.type === "document" || o.type === "event" });
+    if (o.type === "trap") out.push({ key: `${o.id}:armed`, label: t("armed"), on: o.armed !== false }, { button: "trigger", id: o.id, label: t("Trigger"), title: t("The trap goes off") });
+    if (o.type === "mob" || o.type === "npc") {
+      out.push({ key: `${o.id}:captured`, label: t("captured"), on: o.captured === true }, { attitude: o });
+      if (o.parent) out.push({ button: "remove", id: o.id, label: t("Gone"), title: t("It has left: nobody knows where it is") });
+      if (o.type === "mob" && members(o) > 1) out.push({ split: o });
+    }
     const src = sourceOf(o);
-    // "Players see this": what core's playersSee says for the present state; `dm-only` things can never go out and have no box
-    // (a thing that no box can show says why; a flag stored earlier always has its box, so it can be taken back)
+    // "Players see this": what core's `view` says for the party followed; `dm-only` things can never go out
     const holder = get(o.parent);
     if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") {
       if (holder?.type === "location" && (isHub(holder) || isGroup(holder))) out.push({ words: t("Players never see what is noted on a place that holds others.") });
-      else if (o.type === "mob" && flagged(`${o.id}:done`) && !(`${o.id}:shown` in PLAY.flags)) out.push({ words: t("Defeated: the players see nothing of it.") });
-      else if (!seeBlocked(o.id) || `${o.id}:shown` in PLAY.flags) out.push({ key: `${o.id}:shown`, label: t("Players see this"), share: o.id });
-      else out.push({ words: t("The players cannot see this yet: it is inside something they have not found.") });
+      else out.push({ key: `${o.id}:shown`, label: t("Players see this"), on: playersSee(o.id), once: true });
     }
-    if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), lit: o });
+    if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), on: isLit(o), dead: o.type === "loot" && flagged(`${o.id}:done`) });
     return out;
   }
   // dealt with: nothing left to do about it
   // a clue inside a document counts as seen once the players have the document (§10.10)
   const inGivenDocument = (o) => o.type === "clue" && get(o.parent)?.type === "document" && flagged(`${o.parent}:done`);
   const isDone = (o) => flagged(`${o.id}:done`) || (o.type === "trap" && flagged(`${o.id}:disarmed`)) || inGivenDocument(o);
-  const flagBoxes = (list) => (!PLAYER && list.length ? `<span class="flags">${list.map((f) => (f.words ? `<span class="flag flag-words">${esc(f.words)}</span>`
-    : `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${(f.lit ? isLit(f.lit) : f.share ? playersSee(f.share) : flagged(f.key)) ? " checked" : ""}${f.lit && f.lit.type === "loot" && flagged(`${f.lit.id}:done`) ? " disabled" : ""}>${esc(f.label)}</label>`)).join("")}</span>` : "");
+  // what a box shows, as the game has it now
+  function boxValue(k) {
+    const o = get(k.slice(0, k.lastIndexOf(":")));
+    if (/:lit$/.test(k)) return !!o && isLit(o);
+    if (/:shown$/.test(k)) return !!o && playersSee(o.id);
+    if (/:armed$/.test(k)) return o?.armed !== false;
+    if (/:captured$/.test(k)) return o?.captured === true;
+    return flagged(k);
+  }
+  function splitHtml(o) {
+    const entries = (o.creatures || []).map((c, i) => `<label>${esc(c.name)} <input type="number" min="0" max="${esc(c.count || 1)}" step="1" value="0" data-entry="${i}"></label>`).join(" ");
+    return `<details class="flag flag-split"><summary>${esc(t("Some leave…"))}</summary><div data-split="${esc(o.id)}">${entries}
+      <label><input type="checkbox" data-away checked> ${esc(t("Gone: nobody knows where"))}</label>
+      <button type="button" class="btn" data-split-go="${esc(o.id)}">${esc(t("Split off"))}</button></div></details>`;
+  }
+  function flagHtml(f) {
+    if (f.words) return `<span class="flag flag-words">${esc(f.words)}</span>`;
+    if (f.button) return `<button type="button" class="flag flag-btn" data-act="${esc(f.button)}" data-id="${esc(f.id)}"${f.title ? ` title="${esc(f.title)}"` : ""}>${esc(f.label)}</button>`;
+    if (f.attitude) {
+      const o = f.attitude;
+      return `<label class="flag">${esc(t("attitude"))} <select data-attitude="${esc(o.id)}">${o.attitude ? "" : `<option value="" selected>–</option>`}${ATTITUDE_LIST.map((a) => `<option value="${a}"${o.attitude === a ? " selected" : ""}>${esc(ATTITUDES[a] || a)}</option>`).join("")}</select></label>`;
+    }
+    if (f.split) return splitHtml(f.split);
+    const on = f.on ?? flagged(f.key);
+    return `<label class="flag"><input type="checkbox" data-flag="${esc(f.key)}"${on ? " checked" : ""}${(f.once && on) || f.dead ? ` disabled title="${esc(f.dead ? "" : t("What happened stays in the log"))}"` : ""}>${esc(f.label)}</label>`;
+  }
+  const flagBoxes = (list) => (!PLAYER && list.length ? `<span class="flags">${list.map(flagHtml).join("")}</span>` : "");
   const sideKey = (p, end) => `${p.id}:${end}:found`;
+
+  // what is so of a creature, a loot, an event, a trap now, for its card and its marker (0.17 states)
+  function stateChips(o) {
+    const out = []; // [words, only the DM's]
+    const creature = o.type === "mob" || o.type === "npc";
+    if (creature && o.alive === false) out.push([t(o.type === "mob" ? "defeated" : "dead")]);
+    if (creature && o.captured === true) out.push([t("captured"), true]);
+    if (creature && o.attitude) out.push([ATTITUDES[o.attitude] || o.attitude, true]);
+    if (o.type === "loot" && o.taken === true) out.push([t("taken")]);
+    if (o.type === "event" && o.happened === true) out.push([t("happened"), true]);
+    if (o.type === "trap" && o.armed === false) out.push([t("not armed"), true]);
+    if (creature && !o.parent) out.push([t("whereabouts unknown"), true]);
+    return out.filter(([, dm]) => !(PLAYER && dm)).map(([x]) => `<span class="chip state">${esc(x)}</span>`).join("");
+  }
 
   // ---------- passages: openings, doors, hidden sides (SPEC.md §8.9, §9.4) ----------
   const DOOR_NATURES = new Set(["door", "gate", "trapdoor"]);
@@ -730,7 +890,13 @@ export function mount(element, options = {}) {
     if (isDoor(p)) return isOpen(p) ? "door-open" : "door-closed";
     return "other";
   }
-  const doorToggle = (p) => (!PLAYER && isDoor(p) ? `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${isOpen(p) ? " checked" : ""}>${t("open")}</label>` : "");
+  const doorToggle = (p) => {
+    if (PLAYER || !isDoor(p)) return "";
+    const shut = ["locked", "barred"].includes(authoredClosure(p)), open = isOpen(p);
+    return `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${open ? " checked" : ""}>${t("open")}</label>`
+      + (shut ? `<button type="button" class="flag flag-btn" data-act="unlock" data-id="${esc(p.id)}" title="${esc(t(authoredClosure(p) === "locked" ? "Locked" : "Barred"))}">${t(authoredClosure(p) === "locked" ? "Unlock" : "Lift the bar")}</button>`
+        : !open ? `<button type="button" class="flag flag-btn" data-act="lock" data-id="${esc(p.id)}">${t("Lock")}</button>` : "");
+  };
 
   // reflect flags on the page without re-rendering (keeps hover cards and scroll)
   // the boxes as the state of play has them (a card left open while a trip ticked entries, a loot taken that no longer burns)
@@ -738,7 +904,7 @@ export function mount(element, options = {}) {
     ROOT.querySelectorAll("[data-flag]").forEach((b) => {
       const k = b.dataset.flag;
       SEE = null;
-      b.checked = /:lit$/.test(k) ? isLit(get(k.slice(0, -4))) : /:shown$/.test(k) ? playersSee(k.slice(0, -6)) : flagged(k);
+      b.checked = boxValue(k);
       if (/:lit$/.test(k)) { const o = get(k.slice(0, -4)); b.disabled = o?.type === "loot" && flagged(`${o.id}:done`); } // a loot taken gives no light: the box is dead
     });
     ROOT.querySelectorAll("ol.seq").forEach(markNext);
@@ -863,7 +1029,6 @@ export function mount(element, options = {}) {
         parts.push(md(o.effect));
         const dmg = o.ext?.dnd5e?.damage || o.ext?.["dnd5e-2024"]?.damage;
         if (dmg) parts.push(kv("damage", esc(dmg)));
-        if (o.armed === false) parts.push(`<div class="kv">${t("not armed at the start")}</div>`);
         if (o.resets) parts.push(`<div class="kv">${t("resets")}</div>`);
         break;
       case "fixture":
@@ -880,7 +1045,7 @@ export function mount(element, options = {}) {
           parts.push(kv("travel", esc(travelWords(o, t, ROOT.lang))));
           parts.push(`<ol class="seq">${(o.entries || []).map((e, i) => {
             const key = `${o.id}:seq:${i}`;
-            return `<li><label class="flag"><input type="checkbox" data-flag="${esc(key)}"${flagged(key) ? " checked" : ""}></label> ${entryText(e)}</li>`;
+            return `<li><label class="flag"><input type="checkbox" data-flag="${esc(key)}"${flagged(key) ? " checked disabled" : ""}></label> ${entryText(e)}</li>`;
           }).join("")}</ol>`);
         } else {
           parts.push(kv("die", esc(o.die)), kv("when", esc(o.when)), kv("travel", esc(travelWords(o, t, ROOT.lang))));
@@ -910,7 +1075,7 @@ export function mount(element, options = {}) {
     const cls = ["obj", `t-${o.type}`, hidden ? "is-hidden" : "", isDone(o) ? "done" : "", flagged(`${o.id}:found`) ? "found" : ""].filter(Boolean).join(" ");
     return `<div class="${esc(cls)}" id="obj-${esc(o.id)}" data-id="${esc(o.id)}">
       <div class="obj-head">${typeIcon(o.type)}<span class="obj-type">${esc(TYPE_LABELS[o.type] || o.type)}</span>
-        ${o.name ? `<span class="obj-name">${esc(o.name)}</span>` : ""}${visibilityChips(o)}${flagBoxes(objectFlags(o))}</div>
+        ${o.name ? `<span class="obj-name">${esc(o.name)}</span>` : ""}${stateChips(o)}${visibilityChips(o)}${flagBoxes(objectFlags(o))}</div>
       ${parts.join("")}
     </div>`;
   }
@@ -1279,11 +1444,27 @@ export function mount(element, options = {}) {
     return `<div class="kv">${t("light")}${t(":")} <b>${esc(words)}</b></div>`;
   }
   // the shading of a plan: the level of light of each cell where it is dim or dark; null when nothing is shaded
+  // the lights the party carries: the host's (options.carried) or what the Light panel says
+  function carriedList() {
+    const p = party();
+    if (!p) return [];
+    if (typeof OPT.carried === "function") { try { const r = OPT.carried(JSON.parse(JSON.stringify(p))); if (Array.isArray(r)) return r; } catch (err) { console.error(err); } }
+    const c = carriedLight(LITE.carry, t);
+    return c ? [{ bright: c.bright, dim: c.dim, unit: c.unit }] : [];
+  }
+  // how lit a plan is for the party followed (core's lightOf, PLAY.md §8.4); `off`: a source taken as put out, to see what it lights
+  function litOn(map, level, off) {
+    if (!GAME || PLAYER || !PID) return CORE.lightOnMap(map, levelKey(map, level), { day: PLAY.night !== true, flags: PLAY.flags });
+    if (!off) return PL.lightOf(GAME, PID, carriedList(), { map, level: levelKey(map, level) });
+    const place = party().place;
+    return CORE.lightOnMap(map, levelKey(map, level), { day: PLAY.night !== true, flags: { ...PLAY.flags, [`${off}:lit`]: false }, carried: carriedList().map((c) => ({ ...c, place })) });
+  }
+  const visionNow = () => LITE.vision ?? (() => { const d = traits().darkvision; return d && LIGHT_UNITS.includes(d.unit) ? d : null; })();
   function lightLayer(map, level) {
     if (!LITE.shade || !worldHasLight()) return null;
     const day = PLAY.night !== true;
     if (PROJ?.map === map) return { round: true, day }; // round maps: the levels of the places alone
-    const res = CORE.lightOnMap(map, levelKey(map, level), { day, flags: PLAY.flags });
+    const res = litOn(map, level);
     if (!res) return null;
     const at = new Map();
     for (const c of res.cells) if (c.light === "dim" || c.light === "dark") at.set(`${c.x},${c.y}`, c.light);
@@ -1303,7 +1484,7 @@ export function mount(element, options = {}) {
     let level = null;
     const by = [];
     const map = loc.shape || loc.origin ? drawnOn(loc) : null;
-    const res = map && !CORE.surfaceOf(map) ? CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: PLAY.flags }) : null;
+    const res = map && !CORE.surfaceOf(map) ? litOn(map, loc.level ?? null) : null;
     if (res) {
       const mine = res.cells.filter((c) => c.light && (c.id === HERE || isWithin(c.id, HERE)));
       for (const c of mine) if (level === null || RANKS[c.light] > RANKS[level]) level = c.light;
@@ -1326,14 +1507,14 @@ export function mount(element, options = {}) {
           let lights = inside;
           if (!inside && !sourceOf(o)?.fixed && runs < 3 && performance.now() - t0 < 120) {
             runs++;
-            const without = CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: { ...PLAY.flags, [`${src.id}:lit`]: false } });
+            const without = litOn(map, loc.level ?? null, src.id);
             lights = !!without && score(without) < base;
           }
           if (lights) by.push(short(nameOf(o), 40));
         }
       }
     }
-    return lightWords({ own, level, by, day, carry: LITE.carry, vision: LITE.vision }, t, ROOT.lang);
+    return lightWords({ own, level, by, day, carry: LITE.carry, vision: visionNow() }, t, ROOT.lang);
   }
   function updateLight() {
     const known = !!HERE && worldHasLight(), btn = byId("light-btn");
@@ -1346,13 +1527,15 @@ export function mount(element, options = {}) {
   // the form as the settings and the game have them
   function syncLightForm() {
     byId("light-shade").checked = LITE.shade;
-    byId("light-day").value = PLAY.night === true ? "night" : "day";
+    const c = party() ? clockOf(GAME, party()) : null;
+    byId("light-clock").textContent = c ? t("day {0}, {1} ({2})", c.day, c.time, t(c.night ? "night" : "day")) : "";
     byId("light-carry").value = LITE.carry.kind;
     byId("light-bright").value = LITE.carry.bright;
     byId("light-dim").value = LITE.carry.dim;
     byId("light-unit").value = LITE.carry.unit;
-    byId("light-vision").value = LITE.vision ? LITE.vision.size : 0;
-    byId("light-vunit").value = LITE.vision?.unit ?? VUNIT ?? LITE.carry.unit;
+    const vis = visionNow();
+    byId("light-vision").value = vis ? vis.size : 0;
+    byId("light-vunit").value = vis?.unit ?? VUNIT ?? LITE.carry.unit;
     byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
   }
   function openLight() {
@@ -1373,12 +1556,10 @@ export function mount(element, options = {}) {
   function readLightForm(field) {
     const num = (id, d) => { const v = Number(byId(id).value); return byId(id).value !== "" && Number.isFinite(v) && v >= 0 ? v : d; };
     if (field === "light-vunit") VUNIT = byId("light-vunit").value;
-    const size = num("light-vision", 0), night = byId("light-day").value === "night";
+    const size = num("light-vision", 0);
     LITE = cleanLight({ shade: byId("light-shade").checked, carry: { kind: byId("light-carry").value, bright: num("light-bright", 20), dim: num("light-dim", 40), unit: byId("light-unit").value },
       vision: size > 0 ? { size, unit: byId("light-vunit").value } : null });
     keepLight();
-    // the game's day or night is written only when its own field was changed, not when the game changed under the open form
-    if (field === "light-day" && night !== (PLAY.night === true)) { if (night) PLAY.night = true; else delete PLAY.night; savePlay(); }
     syncLightForm(); // what was typed as it was taken (a dim below the bright one)
     redrawPlans();
   }
@@ -1400,7 +1581,7 @@ export function mount(element, options = {}) {
   let COMMIT = null; // { apply, moving }: `moving` once the trip's own move has been made (tripGo); any other change of place drops it
   // the trip's own move; where it goes nowhere (the place it resolves to is where the party is) the trip is kept at once
   const tripGo = (id, focus) => {
-    if (COMMIT && id === HERE) { const c = COMMIT; COMMIT = null; c.apply(); afterFlags(); return closeTravel(); }
+    if (COMMIT && id === HERE) { const c = COMMIT; COMMIT = null; runTrip(c.trip, false); return closeTravel(); }
     if (COMMIT) COMMIT.moving = true;
     go(id, focus);
   };
@@ -1457,6 +1638,9 @@ export function mount(element, options = {}) {
     const maps = [...new Set(entries.map((e) => e.map))];
     byId("travel-map").innerHTML = maps.map((m) => `<option value="${esc(m)}">${esc(nameOf(get(m)))}</option>`).join("");
     byId("travel-map-row").hidden = maps.length < 2;
+    // the pace of the party: its slowest character's (or the host's partyTraits); the DM may type another
+    const pace = traits().pace, km = { ft: 0.0003048, m: 0.001 }[pace?.unit];
+    if (pace) TRAV = { ...TRAV, pace: PACE_UNITS.includes(pace.unit) ? { size: pace.size, unit: pace.unit } : km ? { size: Math.round(pace.size * km * 1000) / 1000, unit: "km" } : TRAV.pace };
     byId("travel-pace").value = TRAV.pace.size;
     byId("travel-unit").value = TRAV.pace.unit;
     byId("travel-slow").value = TRAV.slow;
@@ -1663,36 +1847,53 @@ export function mount(element, options = {}) {
   }
   // the party goes, and what happened is kept in the state of play once it has moved; `index`: the encounter it stops at, or -1 to arrive
   let TRIP_END = -1e9; // when a trip last ended (performance.now)
-  // the places of a route's cells that a trip passed are visited, in game mode (hubs and groups are never visited as such)
-  function markPassed(cells) {
-    if (!PLAY.game || PLAYER) return;
-    let any = false;
-    for (const c of cells) { const o = get(c.id); if (o && o.type === "location" && !isHub(o) && !isGroup(o) && !VISITED.has(o.id)) { VISITED.add(o.id); any = true; } }
-    if (any) savePlay();
-  }
+  // the traveller of a `go`: the panel's pace, slow ground and swimming, and the hours of a day of travel
+  const travelOf = () => ({ pace: { size: TRAV.pace.size, unit: TRAV.pace.unit }, day: HOURS_A_DAY, slow: TRAV.slow, swim: TRAV.swim });
   function finishJourney(index) {
     const J = JOURNEY, T = TRAVEL;
     if (!J || !T || !T.to) return;
     TRIP_END = performance.now();
     const upTo = index < 0 ? J.results.length - 1 : index;
-    const leftover = index < 0 ? cleanLeftover(J.leftover) : 0; // stopping: the clock has just rolled
-    const apply = () => {
-      J.results.forEach(({ result, n, roll }, i) => { if (i <= upTo && n && roll.table.mode === "sequence") PLAY.flags[`${roll.table.id}:seq:${result.index}`] = true; });
-      // the places the journey passed, up to where it stops, are visited (game mode)
-      markPassed(J.route.cells.slice(0, (index < 0 ? J.route.cells.length - 1 : J.results[index].roll.step) + 1));
-      setLeftover(leftover);
-    };
+    const done = J.results.slice(0, upTo + 1);
+    const steps = index < 0 ? J.route.cells.length - 1 : J.results[index].roll.step;
+    const trip = { from: T.from, travel: travelOf(), rolls: rollsOf(done), minutes: J.hoursOf.slice(0, steps + 1).reduce((a, b) => a + b, 0) * 60,
+      encounters: done.flatMap(({ result, n, roll }) => (n ? [{ table: roll.table.id, entry: result.index }] : [])) };
     const place = index < 0 ? T.to : stopPlace(J.route, J.results[index].roll.step, (id) => get(id)?.type === "location" && id !== J.route.map);
     // a stop on the start of the route is a stop where the party is: it does not move
-    settle(place, apply, index >= 0 && place === J.route.from);
+    settle(place, trip, index >= 0 && place === J.route.from);
   }
-  const setLeftover = (n) => { if (n) PLAY.leftover = n; else delete PLAY.leftover; savePlay(); };
-  // the party goes to a place, and `apply` is done when it has gone; where it already is, the panel closes and it is done now.
-  // Cancelled (the question "Which way?"), nothing is used up and the journey stays
-  function settle(to, apply, stay) {
-    if (stay || to === HERE) { apply(); afterFlags(); return closeTravel(); }
-    COMMIT = { apply, moving: false };
+  // the party goes to a place, and the trip is written when it has gone; where it already is, the panel closes and only what the trip
+  // brought is written. Cancelled (the question "Which way?"), nothing is written and the journey stays
+  function settle(to, trip, stay) {
+    if (stay || to === HERE) { runTrip(trip, false); return closeTravel(); }
+    COMMIT = { trip, moving: false };
     arrive(to);
+  }
+  // the dice for a `go`: those the panel rolled where they fit the journey core makes, else new ones
+  function rollsMatching(asks, rolled) {
+    const random = typeof OPT.random === "function" ? OPT.random : cryptoRandom;
+    return asks.map((ask, i) => {
+      const r = rolled[i], c = ask.chance, brings = c && r?.chance >= 1 && r.chance <= c.of ? r.chance <= c.on : !c;
+      const fits = r && r.table === ask.table && (c ? r.chance >= 1 && r.chance <= c.of : r.chance === undefined)
+        && (ask.die && brings ? r.die >= 1 && r.die <= ask.die : r.die === undefined);
+      return fits ? r : rollsFor([ask], random)[0];
+    });
+  }
+  // the party moves to `to` (a `go`, of no time unless it is a trip: then with its route, its pace and its dice), and what a trip brought is written
+  function moveParty(to, trip) {
+    const p = party();
+    if (!p) return;
+    if (!trip) { if (p.place !== to) act({ do: "go", to, minutes: 0 }, { draw: false }); return; }
+    if (p.place !== trip.from && p.place !== to) act({ do: "go", to: trip.from, minutes: 0 }, { draw: false });
+    const j = PL.journey(GAME, { party: PID, to, travel: trip.travel });
+    const go = j.error ? { do: "go", to, minutes: Math.round(trip.minutes * 1e6) / 1e6 } : { do: "go", to, travel: trip.travel, rolls: rollsMatching(j.rolls, trip.rolls) };
+    if (act(go, { draw: false })) runTrip(trip, true);
+  }
+  // what a trip brought happens: an `encounter` for each entry that came up (the party's place is where it is now)
+  function runTrip(trip, moved) {
+    if (!trip) return;
+    for (const e of trip.encounters || []) { const a = encounterAction(GAME, e.table, e.entry); if (a && !act(a, { draw: false })) break; }
+    if (!moved) redrawGame();
   }
   function showCreature(id) {
     const o = get(id);
@@ -1746,10 +1947,9 @@ export function mount(element, options = {}) {
     if (!TRAVEL?.to) return;
     if (JOURNEY) return performance.now() - JOURNEY.at < 500 ? undefined : finishJourney(-1); // a double click on "Set out" is not "Arrive"
     if (TRAVEL.plan?.rolls.length) return setOut();
-    const left = TRAVEL.plan ? cleanLeftover(TRAVEL.plan.leftover) : null;
     TRIP_END = performance.now();
-    const cells = ROUTE?.cells || [];
-    if (left !== null || cells.length) COMMIT = { apply: () => { markPassed(cells); if (left !== null) setLeftover(left); }, moving: false };
+    const days = (ROUTE?.cells || []).reduce((a, c) => a + (c.days || 0), 0);
+    COMMIT = { trip: { from: TRAVEL.from, travel: travelOf(), rolls: [], encounters: [], minutes: days * HOURS_A_DAY * 60 }, moving: false };
     arrive(TRAVEL.to);
   }
   // a place picked on the map: the one of the destinations it is, or is in
@@ -2887,23 +3087,23 @@ export function mount(element, options = {}) {
   function render(locId, focusId) {
     const loc = get(locId);
     if (!loc || loc.type !== "location") return render(W.root.id);
+    let trip = null;
     if (HERE !== locId) {
       CAME_FROM = HERE;
-      // the trip is over, and what it changed is kept, only if this move is the trip's own (not Back, nor `go`)
-      const trip = COMMIT?.moving ? COMMIT.apply : null;
+      // the trip is over, and what it brings is written, only if this move is the trip's own (not Back, nor `go`)
+      trip = COMMIT?.moving ? COMMIT.trip : null;
       dropQuestion();
-      if (trip) trip();
       dropTravel();
     } else if (COMMIT?.moving) COMMIT = null; // a trip's move that went nowhere never stays armed
     // the party moved away: the line goes
     HERE = locId;
     SEE = null; // what the players will see is as seen from the place shown
+    // in game mode the party goes where the DM goes (a `go` of no time); a trip goes in any case, with its route and its dice
+    if (!PLAYER && !PASSIVE && !isHub(loc) && !isGroup(loc) && (trip || PLAY.game)) moveParty(locId, trip);
     markTree(locId);
     if (NAVIGATED !== locId) { NAVIGATED = locId; try { OPT.onNavigate?.(locId); } catch (err) { console.error(err); } }
 
     setTitle(`${nameOf(loc)} — OpenWorld Viewer`);
-    // in game mode the party goes where the DM goes: its place is kept in the state of play (`party`)
-    if (PLAY.game && !PASSIVE && !isHub(loc) && !isGroup(loc) && (!VISITED.has(locId) || PLAY.party !== locId)) { VISITED.add(locId); PLAY.party = locId; savePlay(); }
     byId("breadcrumb").innerHTML = [...ancestors(locId), loc]
       .map((a, i, arr) => (i === arr.length - 1 ? `<b>${esc(partLabel(a))}</b>` : goLink(a.id)))
       .join('<span class="sep">›</span>');
@@ -3090,7 +3290,18 @@ export function mount(element, options = {}) {
   }
   let LATER_TIMER = null;
   CLEANUP.push(() => clearTimeout(LATER_TIMER));
-  function applyUpdate({ world: given, state, here }) {
+  function applyUpdate(next) {
+    let { world: given, state, here } = next;
+    if (next.play) {
+      // the play and the party: the world's players are cut from the game here (`world` is the world as prepared; the one mounted when not given)
+      const inp = playerInput({ ...OPT, ...next, world: given ?? world });
+      ({ world: given, state, here } = inp);
+    } else if (given || next.visited || next.night !== undefined) {
+      const w = typeof given === "string" ? JSON.parse(given) : given;
+      state = { ...(state ?? snapshot()), ...(next.visited ? { visited: next.visited } : {}), ...(next.night !== undefined ? { night: next.night === true } : {}),
+        ...(w ? { flags: { ...stateOf({ world: w }, null).flags, ...((state ?? snapshot()).flags || {}) } } : {}) };
+      if (state.night !== true) delete state.night;
+    }
     if (given) {
       const w = typeof given === "string" ? JSON.parse(given) : given;
       if (w && Array.isArray(w.objects)) {
@@ -3136,12 +3347,12 @@ export function mount(element, options = {}) {
   function obstacles(p, end) {
     const out = [];
     const shut = !isOpen(p) && ["locked", "barred"].includes(authoredClosure(p));
-    if (shut) out.push({ text: t(authoredClosure(p) === "locked" ? "Locked: {0}." : "Barred: {0}.", nameOf(p)), flags: [openKey(p)] });
+    if (shut) out.push({ text: t(authoredClosure(p) === "locked" ? "Locked: {0}." : "Barred: {0}.", nameOf(p)), actions: [{ do: "unlock", passage: p.id }] });
     const side = p[`side_${end}`];
     if (side?.visibility === "hidden" && !flagged(sideKey(p, end)) && !sideRevealed(side))
-      out.push({ text: t("Not found yet from this side: {0}.", nameOf(p)), flags: [sideKey(p, end)] });
+      out.push({ text: t("Not found yet from this side: {0}.", nameOf(p)), actions: [{ do: "find", target: p.id, side: end }] });
     for (const c of kids(p.id)) if (c.type === "trap" && c.armed !== false && !isDone(c))
-      out.push({ text: t("Trap not dealt with: {0}.", nameOf(c)), flags: [`${c.id}:disarmed`] });
+      out.push({ text: t("Trap not dealt with: {0}.", nameOf(c)), actions: [{ do: "disarm", trap: c.id }] });
     return out;
   }
 
@@ -3193,12 +3404,12 @@ export function mount(element, options = {}) {
     const [pid, end] = via.split(":");
     const p = get(pid);
     if (!PLAY.game || !p || p.type !== "passage") return tripGo(toId, focusId);
-    const pass = (flags) => {
-      for (const f of flags) PLAY.flags[f] = true;
+    const pass = (chosen) => {
+      const todo = chosen.flatMap((o) => o.actions);
       // going through a secret door finds it from both sides: what the players are told of it needs both
-      for (const e of ["a", "b"]) if (p[`side_${e}`]?.visibility === "hidden") PLAY.flags[sideKey(p, e)] = true;
-      if (isDoor(p) && !isOpen(p)) PLAY.flags[openKey(p)] = true; // a closed door opens on passing
-      if (!COMMIT) savePlay(); // on a trip, the trip saves all once, after the move
+      for (const e of ["a", "b"]) if (p[`side_${e}`]?.visibility === "hidden" && !flagged(sideKey(p, e)) && !todo.some((a) => a.do === "find" && a.side === e)) todo.push({ do: "find", target: p.id, side: e });
+      if (isDoor(p) && !isOpen(p)) todo.push({ do: "open", passage: p.id }); // a closed door opens on passing
+      for (const a of todo) if (!act(a, { draw: false })) { COMMIT = null; return redrawGame(); }
       tripGo(toId, focusId);
     };
     const list = obstacles(p, end);
@@ -3206,7 +3417,7 @@ export function mount(element, options = {}) {
     const dlg = byId("pass-warn");
     dlg.querySelector(".pass-body").innerHTML = `<h2>${esc(t("Before going through"))}</h2>
       <ul>${list.map((o) => `<li>${esc(o.text)}</li>`).join("")}</ul>`;
-    PENDING = () => pass(list.flatMap((o) => o.flags));
+    PENDING = () => pass(list);
     dlg.showModal();
   }
   let PENDING = null;
@@ -3443,18 +3654,22 @@ export function mount(element, options = {}) {
 
   // reads a world into the viewer's indexes and the lists around the plan; the state of play and the place shown are the caller's
   let JUMP_SHARED = new Set(); // the names more than one place has
-  function setWorld(given) {
+  // the world as the viewer reads it, and as core does: the index, the places, their neighbours. After every action it is the game's copy that is read
+  function indexGame(given = GAME.world) {
     // where a place is on its map: two whole numbers, or it is not placed (they go into the drawing as they are)
     const placed = (o) => Number.isInteger(o.origin?.x) && Number.isInteger(o.origin?.y);
-    const world = { ...given, objects: given.objects.map((o) => (o?.origin && !placed(o) ? { ...o, origin: undefined } : o)) };
+    const read = { ...given, objects: given.objects.map((o) => (o?.origin && !placed(o) ? { ...o, origin: undefined } : o)) };
     const before = CORE;
-    CORE = readWorld(world);
-    const w = indexWorld(world);
+    CORE = readWorld(read);
+    const w = indexWorld(read);
     if (!w.root) { CORE = before; throw new Error(t("No root location (a location without a parent).")); }
     W = w;
     BYID = null;
     HAS_LIGHT = null;
     WHERE.clear();
+  }
+  function setWorld(given) {
+    indexGame(given);
     byId("world-title").textContent = W.info.title || "OpenWorld Viewer";
     const locs = [...W.byId.values()].filter((o) => o.type === "location" && !o.template && !(PLAYER && o.unknown === true));
     if (!STAY) {
@@ -3486,16 +3701,175 @@ export function mount(element, options = {}) {
     // the place to open, unless the address names one. A world whose top place is only a shell
     // (access: passages) with an entry opens there: no one is ever in the shell itself (§7.2).
   }
+  // what a player's screen shows, from what the host gives: the world a party's players see (core's `view` of a game, or what the host cut
+  // itself), with `visited` and `night`, and `here`; or the play, the party and the world as prepared, and the viewer cuts it
+  function playerInput(o) {
+    const given = typeof o.world === "string" ? JSON.parse(o.world) : o.world;
+    if (o.play) {
+      const g = startGame(given, { play: o.play, sha256: o.worldSha256, bytes: o.worldBytes });
+      const pid = g.game.parties.find((p) => p.id === o.party)?.id ?? g.game.parties[0]?.id;
+      if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason), true);
+      if (pid) {
+        const v = PL.view(g.game, pid);
+        return { world: v.world, state: { visited: v.visited, night: v.night, flags: stateOf({ world: v.world }, null).flags }, here: v.here };
+      }
+    }
+    const fromWorld = stateOf({ world: given }, null).flags;
+    return { world: given, state: { ...(o.state || {}), visited: o.visited ?? o.state?.visited ?? [], ...((o.night ?? o.state?.night) ? { night: true } : {}), flags: { ...fromWorld, ...(o.state?.flags || {}) } }, here: o.here ?? o.state?.party };
+  }
   function loadWorld(given) {
+    if (PLAYER) {
+      const inp = playerInput({ ...OPT, world: given });
+      setWorld(inp.world);
+      PLAY = freshPlay(inp.state);
+      VISITED = new Set(PLAY.visited);
+      PARTY = shownPlace(inp.here);
+      return view(PARTY);
+    }
     setWorld(given);
-    loadPlay();
-    if (PLAYER) { PARTY = shownPlace(OPT.here); return view(PARTY); }
-    const start = OPT.start || (isHub(W.root) && W.root.entry ? entryOf(W.root.id) : null);
+    const g = loadPlay();
+    refreshParty();
+    // the page opens on the place of the party when a play says where it is (a new game opens where the world says)
+    const start = OPT.start || (g.from === "play" || g.from === "state" ? partyId() : null) || (isHub(W.root) && W.root.entry ? entryOf(W.root.id) : null);
     if (start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(start)}`);
     // a share resumed (sharing: true): game mode stays as it was saved. In game mode the page opens on the party's place, whatever the
     // address says; either way nothing is marked and the party does not move
     if (SHARING) { const p = PLAY.game ? partyId() : null; return p ? quietGo(p) : quiet(() => route()); }
     route();
+  }
+
+  // Undo: the last action of the log is dropped and the log replayed; the host is told the play was replaced (onAction(null, play))
+  const lastAction = () => (LOG && !PLAYER && !LOCKED ? LOG.log.at(-1) ?? null : null);
+  function updateUndo() {
+    const b = ROOT.querySelector("[data-undo]"), a = lastAction();
+    if (!b) return;
+    b.hidden = !a;
+    if (a) { b.textContent = t("Undo"); b.title = t("Undo: {0}", describeAction(a, (id) => { const o = get(id); return o ? nameOf(o) : id; })); }
+  }
+  function undoLast() {
+    const a = lastAction();
+    if (!a) return;
+    const keep = PID;
+    dropQuestion();
+    beginGame(world, null, { play: { ...LOG, log: LOG.log.slice(0, -1) }, party: keep });
+    indexGame();
+    readGame();
+    say(t("Undone: {0}", describeAction(a)));
+    report(null);
+    redrawPlans();
+    redrawGame();
+  }
+  // the view follows another party
+  function followParty(id) {
+    if (!party(id)) return;
+    PID = id;
+    readGame();
+    SEE = null;
+    savePlay();
+    const at = partyId();
+    if (at && HERE !== at) quietGo(at); else redrawGame();
+  }
+  // another play replaces this one (setState, setPlay): nothing is reported to the host, which gave it
+  function replaceGame(given) {
+    dropQuestion();
+    beginGame(world, given.state ?? null, { play: given.play, party: given.party });
+    if (LOCKED) say(LOCKED, true); else say("");
+    indexGame();
+    readGame();
+    byId("game").checked = !!PLAY.game;
+    redrawPlans();
+    if (TRAVEL) refreshTravel(false);
+    if (!byId("light").hidden) syncLightForm();
+    refreshParty();
+    if (SHARING) quiet(() => route()); else route();
+    return !LOCKED;
+  }
+
+  // ---------- the Party window: characters, parties, the clock, who is where ----------
+  const dist = (d) => (d ? `${d.size} ${d.unit}` : "–");
+  const placeName = (id) => nameOf(get(id));
+  function distanceField(name, d, units) {
+    return `<input type="number" min="0" step="any" name="${name}" value="${d ? esc(d.size) : ""}" aria-label="${esc(name)}"><select name="${name}-unit">${units.map((u) => `<option${d?.unit === u ? " selected" : ""}>${u}</option>`).join("")}</select>`;
+  }
+  const distanceOf = (form, name) => { const v = Number(form.elements[name].value); return form.elements[name].value !== "" && v > 0 ? { size: v, unit: form.elements[`${name}-unit`].value } : null; };
+  function partyHtml() {
+    if (!GAME) return "";
+    const cur = party(), chars = GAME.characters, inParty = new Set(GAME.parties.flatMap((p) => p.characters)), free = chars.filter((c) => !inParty.has(c.id));
+    const nameOfChar = (id) => chars.find((c) => c.id === id)?.name ?? id;
+    const clock = cur ? clockOf(GAME, cur) : null;
+    const parts = [`<h2>${esc(t("Party"))}</h2>`];
+    if (cur) parts.push(`<p class="party-clock"><b>${esc(cur.id)}</b> · ${esc(placeName(cur.place))} · ${esc(t("day {0}, {1} ({2})", clock.day, clock.time, t(clock.night ? "night" : "day")))}</p>
+      <form class="party-row" data-party-form="wait"><label>${esc(t("Wait (minutes)"))} <input type="number" name="minutes" min="1" step="any" value="10"></label> <button class="btn" type="submit">${esc(t("Wait"))}</button></form>`);
+    parts.push(`<h3>${esc(t("Parties"))}</h3><ul class="party-list">${GAME.parties.map((p) => {
+      const mates = GAME.parties.filter((q) => q.id !== p.id && q.place === p.place), c = clockOf(GAME, p);
+      return `<li><label><input type="radio" name="follow" value="${esc(p.id)}" data-follow${p.id === PID ? " checked" : ""}> <b>${esc(p.id)}</b></label>
+        ${esc(p.characters.map(nameOfChar).join(", "))} · ${esc(placeName(p.place))} · ${esc(c.time)}
+        ${p.characters.length > 1 ? `<details><summary>${esc(t("Split…"))}</summary><form data-party-form="split" data-party="${esc(p.id)}">${p.characters.map((id) => `<label><input type="checkbox" name="c" value="${esc(id)}"> ${esc(nameOfChar(id))}</label>`).join(" ")}
+          <input name="name" placeholder="${esc(t("Name of the new party"))}" required> <button class="btn" type="submit">${esc(t("Split off"))}</button></form></details>` : ""}
+        ${mates.length ? `<form class="party-row" data-party-form="join" data-party="${esc(p.id)}"><select name="with">${mates.map((q) => `<option value="${esc(q.id)}">${esc(q.id)}</option>`).join("")}</select> <button class="btn" type="submit">${esc(t("Join"))}</button></form>` : ""}</li>`;
+    }).join("") || `<li>${esc(t("No party yet."))}</li>`}</ul>`);
+    if (free.length) parts.push(`<form class="party-row" data-party-form="form"><b>${esc(t("Form a party"))}</b> ${free.map((c) => `<label><input type="checkbox" name="c" value="${esc(c.id)}"> ${esc(c.name)}</label>`).join(" ")}
+      <input name="name" placeholder="${esc(t("Name of the party"))}" required> <button class="btn" type="submit">${esc(t("Form"))}</button></form>`);
+    parts.push(`<h3>${esc(t("Characters"))}</h3><ul class="party-list">${chars.map((c) => `<li><form class="party-row" data-party-form="traits" data-character="${esc(c.id)}"><b>${esc(c.name)}</b>
+      <label>${esc(t("pace per day"))} ${distanceField("pace", c.characteristics?.pace, ["mi", "km"])}</label>
+      <label>${esc(t("darkvision"))} ${distanceField("darkvision", c.characteristics?.darkvision, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Save"))}</button></form></li>`).join("")}</ul>
+      <form class="party-row" data-party-form="character"><b>${esc(t("Add a character"))}</b> <input name="name" placeholder="${esc(t("Name"))}" required>
+      <label>${esc(t("pace per day"))} ${distanceField("pace", null, ["mi", "km"])}</label> <label>${esc(t("darkvision"))} ${distanceField("darkvision", null, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Add"))}</button></form>`);
+    const far = atLargeOf(GAME);
+    parts.push(`<h3>${esc(t("Whereabouts unknown"))}</h3>${far.length ? `<ul class="party-list">${far.map((o) => `<li>${esc(o.name)} <button class="btn" type="button" data-act="place" data-id="${esc(o.id)}">${esc(t("Place in {0}", placeName(partyId() ?? HERE)))}</button></li>`).join("")}</ul>` : `<p class="travel-note">${esc(t("Nobody is missing."))}</p>`}`);
+    return parts.join("");
+  }
+  function refreshParty() {
+    if (PLAYER || !GAME) return;
+    updateUndo();
+    const far = atLargeOf(GAME).length, badge = ROOT.querySelector(".party-count");
+    if (badge) { badge.hidden = !far; badge.textContent = far ? ` ${far}` : ""; badge.title = t("Whereabouts unknown"); }
+    const dlg = byId("party-dlg");
+    if (dlg?.open) dlg.querySelector(".party-body").innerHTML = partyHtml();
+  }
+  function openParty() {
+    const dlg = byId("party-dlg");
+    dlg.querySelector(".party-body").innerHTML = partyHtml();
+    if (!dlg.open) dlg.showModal();
+  }
+  on(ROOT, "change", (ev) => { if (ev.target.matches("[data-follow]")) followParty(ev.target.value); });
+  on(ROOT, "submit", (ev) => {
+    const f = ev.target.closest("[data-party-form]");
+    if (!f) return;
+    ev.preventDefault();
+    const kind = f.dataset.partyForm, picked = [...f.querySelectorAll("input[name=c]:checked")].map((i) => i.value), name = f.elements.name?.value.trim();
+    const traitsSet = (form) => { const set = {}, unset = []; for (const k of ["pace", "darkvision"]) { const d = distanceOf(form, k); if (d) set[k] = d; else unset.push(k); } return { set, unset }; };
+    if (kind === "wait") act({ do: "wait", minutes: Number(f.elements.minutes.value) });
+    else if (kind === "split") { if (picked.length) act({ do: "split", party: f.dataset.party, new: freshId(GAME, name), characters: picked }); }
+    else if (kind === "join") act({ do: "join", party: f.dataset.party, with: f.elements.with.value });
+    else if (kind === "form") { const at = partyId() ?? HERE; if (picked.length) act({ do: "form", party: freshId(GAME, name), characters: picked, place: at }); }
+    else if (kind === "traits") { const { set, unset } = traitsSet(f); act({ do: "set-characteristics", character: f.dataset.character, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) }); }
+    else if (kind === "character") { const { set } = traitsSet(f); act({ do: "add-character", character: freshId(GAME, name), name, ...(Object.keys(set).length ? { characteristics: set } : {}) }); }
+    refreshParty();
+  });
+
+  // a button on a card: the action it stands for
+  function doAct(what, id) {
+    const o = get(id);
+    if (what === "lock") return act({ do: "lock", passage: id });
+    if (what === "unlock") return act({ do: "unlock", passage: id });
+    if (what === "trigger") return act({ do: "trigger", trap: id });
+    if (what === "remove") return act({ do: "remove", object: id });
+    if (what === "place") { const at = partyId() ?? HERE; return at && o ? act({ do: "place", object: id, parent: at }) : null; }
+  }
+  // some of a group part ways: a new object (PLAY.md §6.4), gone or in the same place
+  function splitGroup(id, box) {
+    const o = get(id), entries = [];
+    box.querySelectorAll("[data-entry]").forEach((i) => { const n = Number(i.value); if (n >= 1) entries.push({ name: o.creatures[Number(i.dataset.entry)].name, n }); });
+    if (!entries.length) return say(t("Say how many leave."));
+    act({ do: "split-group", group: id, new: freshId(GAME, `${id}-2`), entries, away: box.querySelector("[data-away]").checked });
+  }
+  // the clock moves: minutes, or until the dawn or the dusk
+  function waitFor(what) {
+    const p = party();
+    if (!p) return;
+    const m = what === "dawn" || what === "dusk" ? minutesUntil(GAME, p, PL.dayOf(GAME.world)[what]) : Number(what);
+    if (m > 0) act({ do: "wait", minutes: m });
   }
 
   // ---------- events ----------
@@ -3539,26 +3913,32 @@ export function mount(element, options = {}) {
     const ac = ev.target.closest("[data-action]");
     if (ac) { ac.closest("details")?.removeAttribute("open"); return OPT.actions?.[Number(ac.dataset.action)]?.onSelect?.(); }
     if (ev.target.closest("[data-to-party]")) return partyOf() && go(partyOf());
-    const un = ev.target.closest("[data-unvisit]");
-    if (un) { // hide again: the place is not known to the players; the place where the party is cannot be
-      if (partyId() === HERE) return;
-      VISITED.delete(HERE);
-      savePlay();
-      un.remove();
-      return redrawPlans();
-    }
+    if (ev.target.closest("[data-msg-close]")) return say("");
+    if (ev.target.closest("[data-undo]")) return undoLast();
+    if (ev.target.closest("[data-party-open]")) return openParty();
+    if (ev.target.closest("[data-party-close]")) return;
+    const ac2 = ev.target.closest("[data-act]");
+    if (ac2) return doAct(ac2.dataset.act, ac2.dataset.id);
+    const sp = ev.target.closest("[data-split-go]");
+    if (sp) return splitGroup(sp.dataset.splitGo, sp.closest("[data-split]"));
+    const wt = ev.target.closest("[data-wait]");
+    if (wt) return waitFor(wt.dataset.wait);
     const rs = ev.target.closest("[data-reset]");
     if (rs) {
-      const all = rs.dataset.reset === "all";
       rs.closest("details").open = false;
-      if (!confirm(t(all ? "Clear visited places and every mark (found, seen, taken…)?" : "Clear visited places?"))) return;
-      VISITED.clear();
-      delete PLAY.party; // the players know nothing now: not the place the party was in either
-      if (all) { PLAY.flags = {}; delete PLAY.leftover; delete PLAY.night; dropQuestion(); if (!byId("light").hidden) syncLightForm(); }
-      savePlay();
+      if (!confirm(t("Start the game again? The log, the characters and the parties are cleared."))) return;
+      dropQuestion();
+      beginGame(world, null, {});
+      LOCKED = null;
+      PLAY = freshPlay({ game: PLAY.game, rot: PLAY.rot });
+      indexGame();
+      readGame();
+      report(null);
       redrawPlans();
-      if (TRAVEL) refreshTravel(false); // the clock and the entries used have changed
-      return SHARING ? quiet(() => route()) : route();
+      if (TRAVEL) refreshTravel(false);
+      if (!byId("light").hidden) syncLightForm();
+      const at = partyId();
+      return SHARING ? quiet(() => (at ? view(at) : route())) : route();
     }
     const mk = ev.target.closest(".mk[data-mark]");
     if (mk) return openItem(mk.dataset.mark, true);
@@ -3638,32 +4018,22 @@ export function mount(element, options = {}) {
       return;
     }
     const door = ev.target.closest("[data-door]");
-    if (door) {
-      // the DM opens or closes a door: the plans redraw it (Appendix A: <passage>:open)
-      PLAY.flags[`${door.dataset.door}:open`] = door.checked;
-      savePlay();
-      redrawPlans();
-      return;
-    }
+    if (door) { act({ do: door.checked ? "open" : "close", passage: door.dataset.door }); return; }
+    const att = ev.target.closest("[data-attitude]");
+    if (att) { if (att.value) act({ do: "set-attitude", target: att.dataset.attitude, attitude: att.value }); return; }
     const box = ev.target.closest("[data-flag]");
     if (!box) return;
-    // "Players see this": the flag is written only when it says something the rules would not say anyway
-    if (/:shown$/.test(box.dataset.flag)) {
-      const rest = { ...PLAY.flags };
-      delete rest[box.dataset.flag];
-      if (seeNow(rest).things.has(box.dataset.flag.slice(0, -6)) === box.checked) delete PLAY.flags[box.dataset.flag]; else PLAY.flags[box.dataset.flag] = box.checked;
-      savePlay();
-      return afterFlags();
+    // a box is the action that sets what it says; where that does not apply the box goes back (the page is drawn again)
+    const r = flagActions(box.dataset.flag, box.checked, GAME);
+    if (r.error) { say(t("Not done: {0}", r.error)); return redrawGame(); }
+    for (const a of r.actions) if (!act(a, { draw: false })) return redrawGame();
+    redrawGame();
+  });
+  on(document, "keydown", (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "z" && !PLAYER && !ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") && (ev.target === document.body || ROOT.contains(ev.target))) {
+      if (lastAction()) { ev.preventDefault(); undoLast(); }
+      return;
     }
-    // a source put out is recorded as `false`: it replaces the `lit` the world starts it with (Appendix A)
-    if (/:lit$/.test(box.dataset.flag)) PLAY.flags[box.dataset.flag] = box.checked;
-    else if (box.checked) PLAY.flags[box.dataset.flag] = true; else delete PLAY.flags[box.dataset.flag];
-    // the same flag can show twice (an item's head and its card)
-    ROOT.querySelectorAll(`[data-flag="${CSS.escape(box.dataset.flag)}"]`).forEach((b) => (b.checked = box.checked));
-    savePlay();
-    afterFlags();
-    // finding a hidden side, or the event that reveals it, changes how its passage is drawn
-    if (/:(a|b):found$|:done$|:lit$/.test(box.dataset.flag)) redrawPlans();
   });
   on(document, "keydown", (ev) => {
     if (!W || ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -3688,7 +4058,7 @@ export function mount(element, options = {}) {
   // Turning sharing on turns game mode on. If the party has a place the view goes there and nothing is marked; only without any party
   // does the place shown become the party's. It never takes the party to where the DM happens to be looking.
   function setSharing(on) {
-    on = !!on && typeof playersSeeOf === "function" && !PLAYER;
+    on = !!on && !PLAYER;
     if (on === SHARING) return;
     SHARING = on;
     SEE = null;
@@ -3699,7 +4069,7 @@ export function mount(element, options = {}) {
     const p = partyId();
     if (p) { quietGo(p); savePlay(); } else if (HERE) { view(HERE); savePlay(); }
   }
-  SHARING = !!OPT.sharing && typeof playersSeeOf === "function" && !PLAYER;
+  SHARING = !!OPT.sharing && !PLAYER;
   byId("share-note").hidden = !SHARING;
   loadWorld(world);
 
@@ -3710,19 +4080,29 @@ export function mount(element, options = {}) {
     getState: snapshot,
     /** the party's place (a location id kept in the state as `party`), or null */
     get party() { return partyOf(); },
-    /** replaces the play state (for instance after another device changed it); does not call onChange */
+    /** replaces the play state (for instance after another device changed it); does not call onChange. A state with `play` in it replaces the play; an old one is converted */
     setState(state) {
       if (PLAYER) return applyLater({ state });
       PLAY = freshPlay(state);
-      SEE = null;
-      VISITED = new Set(PLAY.visited);
-      byId("game").checked = !!PLAY.game;
-      dropQuestion(); // a trip waiting for an answer is not this game's
-      redrawPlans();
-      if (TRAVEL) refreshTravel(false);
-      if (!byId("light").hidden) syncLightForm();
-      if (SHARING) quiet(() => route()); else route();
+      replaceGame({ state });
     },
+    /** the play file (a new object after every action) */
+    getPlay: () => LOG,
+    /** replaces the play (another device changed it); `party` is the one to follow. Does not call onAction. Gives false when it is not for this world */
+    setPlay(play, partyId) { if (PLAYER) return applyLater({ play, party: partyId }); return replaceGame({ play, party: partyId }); },
+    /** applies an action as the DM's changes do (kept in the log, reported by onAction): { ok: true, follows } or { error: { code, reason } } */
+    apply(action) {
+      if (PLAYER) return { error: { code: "player", reason: "a player's screen changes nothing" } };
+      const r = act(action);
+      return r ? { ok: true, follows: r.follows } : { error: { code: LOCKED ? "locked" : "action", reason: LOCKED || byId("play-msg").firstElementChild.textContent } };
+    },
+    /** the game as core has it (the game's copy, characters, parties), or null */
+    get game() { return GAME; },
+    /** the parties: [{ id, characters, place, clock… }] */
+    get parties() { return GAME ? GAME.parties : []; },
+    /** the id of the party the view follows; setting it follows another */
+    get partyId() { return PID; },
+    followParty(id) { followParty(id); },
     /** a player's screen: replaces the world, the state and the party's place in place, without a remount (see the README) */
     update(next) {
       if (!PLAYER) throw new Error("OpenWorldViewer: update() is for a player's view: mount it with { player: true }.");
