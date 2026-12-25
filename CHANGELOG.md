@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.22.0 — unreleased
+## 0.22.0 — 2026-12-25
 
 Needs openworld-core 0.14 (OWF 0.18, PLAY 0.2.0).
 
