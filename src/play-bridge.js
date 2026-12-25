@@ -215,6 +215,33 @@ export function minutesUntil(game, party, hhmm) {
 /** the mobs and npcs at large in a game's copy: [{ id, name, type }] */
 export const atLargeOf = (game) => atLarge(game.world).map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
 
+/** core's error codes (PLAY.md §3) as short sentences, keyed by the English text, so that a locale can translate them */
+const CODE_TEXT = {
+  action: "this action does not exist or is badly written",
+  field: "a field of the action is missing, unknown or of the wrong kind",
+  "unknown-id": "this is not in the game",
+  "wrong-type": "this does not apply to that kind of thing",
+  party: "this party has not been formed, or has ended",
+  exists: "this id is already taken",
+  precondition: "this cannot be done in the state the game is in",
+  "no-route": "there is no route, or its time is unknown",
+  rolls: "the dice do not match the journey",
+  object: "what is added breaks the rules of the world",
+  format: "this is not a play file that can be read",
+  world: "this play is not made for this world",
+};
+/**
+ * Why core refused something, in the words of `tr` (a translator: English text in, text out): by the error's `code`. An English reading
+ * (`tr` gives the key back) keeps core's own detail, which says more; a code with no sentence here keeps it too.
+ */
+export function reasonText(error, tr = (s) => s) {
+  const key = CODE_TEXT[error?.code];
+  const detail = error?.reason ?? error?.message ?? "";
+  if (!key) return detail;
+  const said = tr(key);
+  return said !== key || !detail ? said : detail;
+}
+
 /** a few words for an action, for "Undo: …": `name(id)` gives an object's name */
 export function describeAction(a, name = (id) => id) {
   const target = a.passage ?? a.trap ?? a.loot ?? a.target ?? a.source ?? a.event ?? a.document ?? a.object ?? a.group ?? a.to ?? a.table ?? a.character ?? a.party;

@@ -205,6 +205,23 @@ const fr = {
   // party changes (0.22)
   "knocked out": "assommé", Joins: "Rejoint", "no party": "aucun groupe", "Leaves the game": "Quitte la partie", "The character leaves the game": "Le personnage quitte la partie",
   "{0} leaves the game? This is written in the log (Undo takes it back).": "{0} quitte la partie ? C’est écrit dans le journal (Annuler le reprend).",
+  // forget (0.23)
+  Forget: "Oublier", "Forget this place": "Oublier ce lieu",
+  "The party stops knowing this: it is written in the log (Undo takes it back)": "Le groupe ne le connaît plus : c’est écrit dans le journal (Annuler le reprend).",
+  "The party forgets “{0}”? This is written in the log (Undo takes it back).": "Le groupe oublie « {0} » ? C’est écrit dans le journal (Annuler le reprend).",
+  // why core refused (by its error code)
+  "this action does not exist or is badly written": "cette action n’existe pas ou est mal écrite",
+  "a field of the action is missing, unknown or of the wrong kind": "un champ de l’action manque, est en trop ou n’a pas la bonne forme",
+  "this is not in the game": "cela n’est pas dans la partie",
+  "this does not apply to that kind of thing": "cela ne s’applique pas à ce genre de chose",
+  "this party has not been formed, or has ended": "ce groupe n’est pas formé, ou n’existe plus",
+  "this id is already taken": "cet identifiant est déjà pris",
+  "this cannot be done in the state the game is in": "on ne peut pas le faire dans l’état actuel de la partie",
+  "there is no route, or its time is unknown": "il n’y a pas de route, ou on ne sait pas combien de temps elle prend",
+  "the dice do not match the journey": "les dés ne correspondent pas au voyage",
+  "what is added breaks the rules of the world": "ce qu’on ajoute ne respecte pas les règles du monde",
+  "this is not a play file that can be read": "ce n’est pas un fichier de partie lisible",
+  "this play is not made for this world": "cette partie n’est pas faite pour ce monde",
   // why a box cannot be unticked (play-bridge.js)
   "what a party found stays found": "ce que le groupe a trouvé reste trouvé",
   "an entry that happened stays used": "une entrée déjà jouée reste jouée",
