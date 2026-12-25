@@ -7,7 +7,7 @@ const fr = {
   // header, toolbar
   Home: "Accueil", View: "Vue", Map: "Carte",
   "Go to a place…": "Aller à un lieu…",
-  "Several places have this name: choose one from the list.": "Plusieurs lieux portent ce nom : choisissez-en un dans la liste.",
+  "Several places have this name: choose one from the list.": "Plusieurs lieux portent ce nom : choisis-en un dans la liste.",
   "In game mode, every place you go to is marked as visited": "En mode jeu, chaque lieu où tu vas est noté comme visité",
   "Game mode": "Mode jeu", "Open a file": "Ouvrir un fichier", Menu: "Menu",
   "Reset visited places": "Oublier les lieux visités",
@@ -181,7 +181,7 @@ const fr = {
   "Wait (minutes)": "Attendre (minutes)",
   "Wait 1 hour": "Attendre 1 heure",
   "What happened stays in the log": "Ce qui s’est passé reste dans le journal",
-  "Whereabouts unknown": "Introuvables",
+  "Whereabouts unknown": "Disparus",
   "whereabouts unknown": "introuvable",
   "captured": "capturé",
   "day {0}, {1} ({2})": "jour {0}, {1} ({2})",
@@ -205,6 +205,15 @@ const fr = {
   // party changes (0.22)
   "knocked out": "assommé", Joins: "Rejoint", "no party": "aucun groupe", "Leaves the game": "Quitte la partie", "The character leaves the game": "Le personnage quitte la partie",
   "{0} leaves the game? This is written in the log (Undo takes it back).": "{0} quitte la partie ? C’est écrit dans le journal (Annuler le reprend).",
+  // why a box cannot be unticked (play-bridge.js)
+  "what a party found stays found": "ce que le groupe a trouvé reste trouvé",
+  "an entry that happened stays used": "une entrée déjà jouée reste jouée",
+  "what the players have been shown stays shown: use Undo": "ce qu’on a montré aux joueurs reste montré : utilise Annuler",
+  "the players see this when the party is there: there is nothing to write": "les joueurs voient cela quand le groupe est là : il n’y a rien à écrire",
+  "this loot has no place to go back to": "ce butin n’a pas d’endroit où retourner",
+  "what a party has seen stays seen": "ce que le groupe a vu reste vu",
+  "a document that was given stays given": "un document remis reste remis",
+  "an event that happened stays happened": "un événement arrivé reste arrivé",
   // a player's screen
   Unexplored: "Inexploré", "Back to the party": "Retour au groupe", "The party": "Le groupe", "You carry": "Tu portes", "Players never see what is noted on a place that holds others.": "Les joueurs ne voient jamais ce qui est noté sur un lieu qui en contient d’autres.", "Defeated: the players see nothing of it.": "Vaincu : les joueurs n’en voient rien.", "The players cannot see this yet: it is inside something they have not found.": "Les joueurs ne peuvent pas encore voir ceci : c’est dans quelque chose qu’ils n’ont pas trouvé.", "This view could not be shown completely.": "Cette vue n’a pas pu être montrée en entier.", "Players see this": "Les joueurs voient ceci", "Sharing is on, so game mode is on: the party goes where you go.": "Le partage est actif, donc le mode jeu l’est aussi : le groupe va où tu vas.",
 };

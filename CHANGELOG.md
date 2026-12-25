@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0 — unreleased
+
+- French: "Several places have this name…" says « choisis-en un » (it said « choisissez-en un »); "Whereabouts unknown" is « Disparus » (« Introuvables » read as "can't be found").
+- French: the reasons given when a box cannot be unticked ("what a party found stays found"…) were shown in English inside the French text: they go through `t(...)` and have a "tu" translation. No other "vous" form was found in the locale file.
+
 ## 0.22.0 — 2026-12-25
 
 Needs openworld-core 0.14 (OWF 0.18, PLAY 0.2.0).

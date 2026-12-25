@@ -4044,7 +4044,7 @@ export function mount(element, options = {}) {
     if (!box) return;
     // a box is the action that sets what it says; where that does not apply the box goes back (the page is drawn again)
     const r = flagActions(box.dataset.flag, box.checked, GAME);
-    if (r.error) { say(t("Not done: {0}", r.error)); return redrawGame(); }
+    if (r.error) { say(t("Not done: {0}", t(r.error))); return redrawGame(); }
     for (const a of r.actions) if (!act(a, { draw: false })) return redrawGame();
     redrawGame();
   });
