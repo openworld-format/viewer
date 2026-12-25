@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.0 — unreleased
+## 0.21.0 — 2026-12-25
 
 Needs openworld-core 0.13 (`openworld-core/play`; OWF 0.17, PLAY 0.1.0). The bundle includes the play code.
 
