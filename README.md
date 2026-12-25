@@ -88,7 +88,7 @@ One viewer per page: mounting again replaces the previous one.
 ### Play
 
 With openworld-core 0.13 the viewer runs on a play file (PLAY.md): `mount(el, { world, play, party, worldSha256, onAction })`, where `world` is the world as prepared.
-Everything the DM changes (a door, a trap, loot taken, a creature defeated, captured or sent away, a move, a wait, a trip) is an action applied by core and written in the log;
+Everything the DM changes (a door, a trap, loot taken, a creature defeated, knocked out, captured or sent away, a character added to a party or leaving the game, a move, a wait, a trip) is an action applied by core and written in the log;
 `onAction(action, play)` tells the host after each one: keep `play`. `action` is `null` when the viewer made the play itself (no `play` given: an old `state` is converted once, or a party is formed at the start)
 or replaced it, in two more cases: Undo drops the last action of the log (also with Ctrl/⌘+Z), and "Reset the whole game" starts a fresh play. In all three cases keep the `play` it gives (for the reset, the host must replace what it kept). An action that does not apply says why and changes nothing.
 Pass `worldSha256` (hex) or `worldBytes` (the .owf file's bytes): without one the viewer warns in the console, cannot check a play against its world, and the play it makes names no hash
@@ -128,7 +128,7 @@ const viewer = OpenWorldViewer.mount("#viewer", {
 ### Players' screens
 
 Each player's screen shows one party: what its players know. The host builds that view and sends it to the player's device (through a server: that is the host's job),
-with `view(game, partyId, { rename })` (exported by the viewer, or core's `openworld-core/play`) on a game it rebuilds with core's `replay`. The DM's page gets the play from `onAction` (or from `onPlay({ state, here, play, party })`, called after mounting and after every change):
+with `view(game, partyId, { rename })` (exported by the viewer, where it gives `null` for a party that ended, or core's `openworld-core/play`, which throws for one) on a game it rebuilds with core's `replay`. The DM's page gets the play from `onAction` (or from `onPlay({ state, here, play, party })`, called after mounting and after every change):
 
 ```js
 const { view } = OpenWorldViewer;
