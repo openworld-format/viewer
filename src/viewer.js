@@ -3136,7 +3136,7 @@ export function mount(element, options = {}) {
     const conds = (kind ? `<span class="chip kind kind-${esc(kind.moves)}">${esc(kind.name === kind.key && KIND_LABEL[kind.key] ? t(KIND_LABEL[kind.key]) : kind.name)} · ${t(MOVES_LABEL[kind.moves])}</span>` : "")
       + (loc.conditions || []).map((t) => `<span class="chip cond">${esc(t)}</span>`).join("");
     const head = `<h2>${esc(nameOf(loc))}${isPart(loc) ? ` <span class="h-where">· ${esc(whereIn(loc))}</span>` : ""}</h2><p id="light-note" class="light-note" aria-live="polite"></p>
-      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? (partyId() === locId ? `<span class="chip visited">${t("visited")}</span>` : `<button class="chip visited" data-unvisit title="${esc(t("Hide this place from the players again"))}">${t("visited")} ×</button>`) : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
+      ${tags || conds || (!PLAYER && (loc.visibility || VISITED.has(locId))) ? `<div class="chips">${VISITED.has(locId) && !PLAYER ? `<span class="chip visited">${t("visited")}</span>` : ""}${conds}${tags}${visibilityChips(loc)}</div>` : ""}
       ${md(loc.description || G?.description)}
       ${G?.notes && !PLAYER ? `<div class="notes">${md(G.notes)}</div>` : ""}
       ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
