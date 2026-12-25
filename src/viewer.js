@@ -19,7 +19,7 @@ import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSl
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { startGame, stateOf, flagActions, encounterAction, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { startGame, stateOf, flagActions, encounterAction, describeAction, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -169,6 +169,7 @@ function template(opts) {
       <summary class="btn" title="${t("Every place, and the places inside it")}">${t("Places")}</summary>
       <div class="menu-list tree-list"><nav id="tree" aria-label="${t("Places")}"></nav></div>
     </details>`}
+    ${opts.player ? "" : `<button class="btn undo-btn" type="button" data-undo hidden></button>`}
     ${opts.player ? "" : `<button class="btn party-open" type="button" data-party-open title="${t("Characters, parties, the clock, and who is where")}">${t("Party")}<span class="party-count" hidden></span></button>`}
     ${opts.player && !actions ? "" : `<details class="menu">
       <summary class="btn">${t("Menu")}</summary>
@@ -814,7 +815,7 @@ export function mount(element, options = {}) {
     const holder = get(o.parent);
     if (SHARING && SHAREABLE.has(o.type) && o.visibility !== "dm-only") {
       if (holder?.type === "location" && (isHub(holder) || isGroup(holder))) out.push({ words: t("Players never see what is noted on a place that holds others.") });
-      else out.push({ words: t(playersSee(o.id) ? "The players see this." : "The players do not see this yet.") });
+      else out.push({ key: `${o.id}:shown`, label: t("Players see this"), on: playersSee(o.id), once: true });
     }
     if (src) out.push(src.fixed ? { words: t(src.lit ? "always lit" : "never lit") } : { key: `${o.id}:lit`, label: t("lit"), on: isLit(o), dead: o.type === "loot" && flagged(`${o.id}:done`) });
     return out;
@@ -827,6 +828,7 @@ export function mount(element, options = {}) {
   function boxValue(k) {
     const o = get(k.slice(0, k.lastIndexOf(":")));
     if (/:lit$/.test(k)) return !!o && isLit(o);
+    if (/:shown$/.test(k)) return !!o && playersSee(o.id);
     if (/:armed$/.test(k)) return o?.armed !== false;
     if (/:captured$/.test(k)) return o?.captured === true;
     return flagged(k);
@@ -3726,6 +3728,7 @@ export function mount(element, options = {}) {
     }
     setWorld(given);
     const g = loadPlay();
+    refreshParty();
     // the page opens on the place of the party when a play says where it is (a new game opens where the world says)
     const start = OPT.start || (g.from === "play" || g.from === "state" ? partyId() : null) || (isHub(W.root) && W.root.entry ? entryOf(W.root.id) : null);
     if (start && !location.hash) history.replaceState(null, "", `${location.pathname}${location.search}#${encodeURIComponent(start)}`);
@@ -3735,6 +3738,27 @@ export function mount(element, options = {}) {
     route();
   }
 
+  // Undo: the last action of the log is dropped and the log replayed; the host is told the play was replaced (onAction(null, play))
+  const lastAction = () => (LOG && !PLAYER && !LOCKED ? LOG.log.at(-1) ?? null : null);
+  function updateUndo() {
+    const b = ROOT.querySelector("[data-undo]"), a = lastAction();
+    if (!b) return;
+    b.hidden = !a;
+    if (a) { b.textContent = t("Undo"); b.title = t("Undo: {0}", describeAction(a, (id) => { const o = get(id); return o ? nameOf(o) : id; })); }
+  }
+  function undoLast() {
+    const a = lastAction();
+    if (!a) return;
+    const keep = PID;
+    dropQuestion();
+    beginGame(world, null, { play: { ...LOG, log: LOG.log.slice(0, -1) }, party: keep });
+    indexGame();
+    project();
+    say(t("Undone: {0}", describeAction(a)));
+    report(null);
+    redrawPlans();
+    redrawGame();
+  }
   // the view follows another party
   function followParty(id) {
     if (!party(id)) return;
@@ -3797,6 +3821,7 @@ export function mount(element, options = {}) {
   }
   function refreshParty() {
     if (PLAYER || !GAME) return;
+    updateUndo();
     const far = atLargeOf(GAME).length, badge = ROOT.querySelector(".party-count");
     if (badge) { badge.hidden = !far; badge.textContent = far ? ` ${far}` : ""; badge.title = t("Whereabouts unknown"); }
     const dlg = byId("party-dlg");
@@ -3889,6 +3914,7 @@ export function mount(element, options = {}) {
     if (ac) { ac.closest("details")?.removeAttribute("open"); return OPT.actions?.[Number(ac.dataset.action)]?.onSelect?.(); }
     if (ev.target.closest("[data-to-party]")) return partyOf() && go(partyOf());
     if (ev.target.closest("[data-msg-close]")) return say("");
+    if (ev.target.closest("[data-undo]")) return undoLast();
     if (ev.target.closest("[data-party-open]")) return openParty();
     if (ev.target.closest("[data-party-close]")) return;
     const ac2 = ev.target.closest("[data-act]");
@@ -4002,6 +4028,12 @@ export function mount(element, options = {}) {
     if (r.error) { say(t("Not done: {0}", r.error)); return redrawGame(); }
     for (const a of r.actions) if (!act(a, { draw: false })) return redrawGame();
     redrawGame();
+  });
+  on(document, "keydown", (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "z" && !PLAYER && !ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") && (ev.target === document.body || ROOT.contains(ev.target))) {
+      if (lastAction()) { ev.preventDefault(); undoLast(); }
+      return;
+    }
   });
   on(document, "keydown", (ev) => {
     if (!W || ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]") || ev.metaKey || ev.ctrlKey || ev.altKey) return;

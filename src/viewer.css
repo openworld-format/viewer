@@ -804,3 +804,4 @@
 .owv .party-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0; font-size: 13px; }
 .owv .party-row input[type=number] { width: 5em; }
 .owv .light-wait { flex-wrap: wrap; gap: 4px; }
+.owv .undo-btn[hidden] { display: none; }

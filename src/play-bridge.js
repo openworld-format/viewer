@@ -118,6 +118,13 @@ export function flagActions(key, checked, game) {
     case "found": return checked ? one(o.type === "clue" ? { do: "see", target: id } : { do: "find", target: id }) : never("what a party found stays found");
     case "armed": return one({ do: checked ? "arm" : "disarm", trap: id });
     case "lit": return one({ do: checked ? "light" : "put-out", source: id });
+    case "shown": {
+      if (!checked) return never("what the players have been shown stays shown: use Undo");
+      if (o.type === "clue") return one({ do: "see", target: id });
+      if (o.type === "document") return one({ do: "give", document: id });
+      if (o.visibility === "hidden" || (o.type === "trap" && o.detect)) return one({ do: "find", target: id });
+      return never("the players see this when the party is there: there is nothing to write");
+    }
     case "captured": return one({ do: checked ? "capture" : "release", target: id });
     case "alive": return one({ do: checked ? "revive" : "kill", target: id });
     case "done":
@@ -194,3 +201,10 @@ export function minutesUntil(game, party, hhmm) {
 
 /** the mobs and npcs at large in a game's copy: [{ id, name, type }] */
 export const atLargeOf = (game) => atLarge(game.world).map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
+
+/** a few words for an action, for "Undo: …": `name(id)` gives an object's name */
+export function describeAction(a, name = (id) => id) {
+  const target = a.passage ?? a.trap ?? a.loot ?? a.target ?? a.source ?? a.event ?? a.document ?? a.object ?? a.group ?? a.to ?? a.table ?? a.character ?? a.party;
+  const id = typeof target === "string" ? name(target) : "";
+  return `${a.do}${id ? ` ${id}` : ""}${a.do === "wait" ? ` ${a.minutes} min` : ""}`;
+}

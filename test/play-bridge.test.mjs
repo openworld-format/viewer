@@ -110,3 +110,12 @@ test("the clock, ids, and creatures at large", () => {
   const gone = apply(g, { do: "remove", party: "party", object: "king" }).game;
   assert.deepEqual(atLargeOf(gone), [{ id: "king", name: "The king", type: "npc" }]);
 });
+
+test("ticking Players see this writes see, give or find", async () => {
+  const { flagActions: fa, describeAction } = await import("../src/play-bridge.js");
+  const g = startGame(world, { sha256: SHA }).game;
+  assert.deepEqual(fa("note:shown", true, g).actions, [{ do: "see", target: "note" }]);
+  assert.ok(fa("note:shown", false, g).error);
+  assert.ok(fa("rat:shown", true, g).error);
+  assert.equal(describeAction({ do: "open", passage: "door" }, () => "Cellar door"), "open Cellar door");
+});

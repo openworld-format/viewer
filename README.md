@@ -81,7 +81,7 @@ One viewer per page: mounting again replaces the previous one.
 
 With openworld-core 0.13 the viewer runs on a play file (PLAY.md): `mount(el, { world, play, party, worldSha256, onAction })`.
 `onAction(action, play)` is called after every action the DM's changes make (or `viewer.apply(action)`); keep `play`. `action` is `null` when the viewer
-made the play itself (no `play` given: an old `state` is converted once, or a party is formed at the start). Hosts that give `state` and `onChange` still work;
+made the play itself (no `play` given: an old `state` is converted once, or a party is formed at the start), or replaced it (Undo drops the last action of the log, Ctrl/⌘+Z): keep the `play` it gives in both cases. Hosts that give `state` and `onChange` still work;
 the play travels in `state.play`. Options `partyTraits(party, characters)` and `carried(party)` replace the viewer's own pace and lights; `random` rolls the dice of a trip.
 Player's screen: `mount(el, { player: true, world, play, party })`, `update({ play, party })`. Methods: `getPlay()`, `setPlay(play, party)`, `apply(action)`, `game`, `parties`, `followParty(id)`.
 

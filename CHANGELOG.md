@@ -15,6 +15,9 @@ The viewer runs on a play: the game's copy of the world (what is so now), the ch
 - **Player's screen**: `mount(el, { player: true, world, play, party })` and `update({ play, party })` show core's `view(game, party)`; `world`, `visited`, `night`, `here` as sent by a host still work. `browse: false` is unchanged.
 - **API**: `getPlay()`, `setPlay(play, party)`, `apply(action)`, `game`, `parties`, `partyId`, `followParty(id)`; `setState` takes a state with `play` in it.
 - **Gone**: "Reset visited places" and the "visited" chip's hide button (a log cannot un-visit; "Reset the whole game" starts a new log), the "Players see this" ticks (the lines now say what the party's view holds), the day/night select, and the `:shown` flags.
+- **Undo**: an Undo button (and Ctrl/⌘+Z) drops the last action of the log and replays it; its title says what it undoes ("Undo: open Cellar door"). The host is told with `onAction(null, play)`: the play was replaced, like the conversion case.
+- **"Players see this"** ticks write `see` (a clue), `give` (a document) or `find` (a hidden thing or a trap with `detect`); once ticked they stay (Undo is the way back). A thing the party sees when it is there has nothing to write and says so.
+- A `go` with `travel` marks what core's `visited` holds; the viewer adds nothing of its own to it.
 - `npm test` runs the tests of `src/play-bridge.js`.
 
 ## 0.20.0 — 2026-12-22
