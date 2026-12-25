@@ -1442,11 +1442,27 @@ export function mount(element, options = {}) {
     return `<div class="kv">${t("light")}${t(":")} <b>${esc(words)}</b></div>`;
   }
   // the shading of a plan: the level of light of each cell where it is dim or dark; null when nothing is shaded
+  // the lights the party carries: the host's (options.carried) or what the Light panel says
+  function carriedList() {
+    const p = party();
+    if (!p) return [];
+    if (typeof OPT.carried === "function") { try { const r = OPT.carried(JSON.parse(JSON.stringify(p))); if (Array.isArray(r)) return r; } catch (err) { console.error(err); } }
+    const c = carriedLight(LITE.carry, t);
+    return c ? [{ bright: c.bright, dim: c.dim, unit: c.unit }] : [];
+  }
+  // how lit a plan is for the party followed (core's lightOf, PLAY.md §8.4); `off`: a source taken as put out, to see what it lights
+  function litOn(map, level, off) {
+    if (!GAME || PLAYER || !PID) return CORE.lightOnMap(map, levelKey(map, level), { day: PLAY.night !== true, flags: PLAY.flags });
+    if (!off) return PL.lightOf(GAME, PID, carriedList(), { map, level: levelKey(map, level) });
+    const place = party().place;
+    return CORE.lightOnMap(map, levelKey(map, level), { day: PLAY.night !== true, flags: { ...PLAY.flags, [`${off}:lit`]: false }, carried: carriedList().map((c) => ({ ...c, place })) });
+  }
+  const visionNow = () => LITE.vision ?? (() => { const d = traits().darkvision; return d && LIGHT_UNITS.includes(d.unit) ? d : null; })();
   function lightLayer(map, level) {
     if (!LITE.shade || !worldHasLight()) return null;
     const day = PLAY.night !== true;
     if (PROJ?.map === map) return { round: true, day }; // round maps: the levels of the places alone
-    const res = CORE.lightOnMap(map, levelKey(map, level), { day, flags: PLAY.flags });
+    const res = litOn(map, level);
     if (!res) return null;
     const at = new Map();
     for (const c of res.cells) if (c.light === "dim" || c.light === "dark") at.set(`${c.x},${c.y}`, c.light);
@@ -1466,7 +1482,7 @@ export function mount(element, options = {}) {
     let level = null;
     const by = [];
     const map = loc.shape || loc.origin ? drawnOn(loc) : null;
-    const res = map && !CORE.surfaceOf(map) ? CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: PLAY.flags }) : null;
+    const res = map && !CORE.surfaceOf(map) ? litOn(map, loc.level ?? null) : null;
     if (res) {
       const mine = res.cells.filter((c) => c.light && (c.id === HERE || isWithin(c.id, HERE)));
       for (const c of mine) if (level === null || RANKS[c.light] > RANKS[level]) level = c.light;
@@ -1489,14 +1505,14 @@ export function mount(element, options = {}) {
           let lights = inside;
           if (!inside && !sourceOf(o)?.fixed && runs < 3 && performance.now() - t0 < 120) {
             runs++;
-            const without = CORE.lightOnMap(map, levelKey(map, loc.level ?? null), { day, flags: { ...PLAY.flags, [`${src.id}:lit`]: false } });
+            const without = litOn(map, loc.level ?? null, src.id);
             lights = !!without && score(without) < base;
           }
           if (lights) by.push(short(nameOf(o), 40));
         }
       }
     }
-    return lightWords({ own, level, by, day, carry: LITE.carry, vision: LITE.vision }, t, ROOT.lang);
+    return lightWords({ own, level, by, day, carry: LITE.carry, vision: visionNow() }, t, ROOT.lang);
   }
   function updateLight() {
     const known = !!HERE && worldHasLight(), btn = byId("light-btn");
@@ -1515,8 +1531,9 @@ export function mount(element, options = {}) {
     byId("light-bright").value = LITE.carry.bright;
     byId("light-dim").value = LITE.carry.dim;
     byId("light-unit").value = LITE.carry.unit;
-    byId("light-vision").value = LITE.vision ? LITE.vision.size : 0;
-    byId("light-vunit").value = LITE.vision?.unit ?? VUNIT ?? LITE.carry.unit;
+    const vis = visionNow();
+    byId("light-vision").value = vis ? vis.size : 0;
+    byId("light-vunit").value = vis?.unit ?? VUNIT ?? LITE.carry.unit;
     byId("light-own").hidden = byId("light-own2").hidden = LITE.carry.kind !== "own";
   }
   function openLight() {
@@ -1619,6 +1636,9 @@ export function mount(element, options = {}) {
     const maps = [...new Set(entries.map((e) => e.map))];
     byId("travel-map").innerHTML = maps.map((m) => `<option value="${esc(m)}">${esc(nameOf(get(m)))}</option>`).join("");
     byId("travel-map-row").hidden = maps.length < 2;
+    // the pace of the party: its slowest character's (or the host's partyTraits); the DM may type another
+    const pace = traits().pace, km = { ft: 0.0003048, m: 0.001 }[pace?.unit];
+    if (pace) TRAV = { ...TRAV, pace: PACE_UNITS.includes(pace.unit) ? { size: pace.size, unit: pace.unit } : km ? { size: Math.round(pace.size * km * 1000) / 1000, unit: "km" } : TRAV.pace };
     byId("travel-pace").value = TRAV.pace.size;
     byId("travel-unit").value = TRAV.pace.unit;
     byId("travel-slow").value = TRAV.slow;

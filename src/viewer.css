@@ -786,3 +786,21 @@
 .owv.stay span.link { color: inherit; }
 .owv.stay span.child { cursor: default; }
 .owv.stay span.child:hover { border-color: var(--line); }
+
+/* play: messages, the state of things (PLAY.md), the Party window */
+.owv .play-msg { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border-bottom: 1px solid var(--accent); font-size: 13px; }
+.owv .play-msg[hidden] { display: none; }
+.owv .play-msg span { flex: 1; }
+.owv .chip.state { font-style: italic; }
+.owv .flag-btn { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 0 6px; font: inherit; font-size: 12px; }
+.owv .flag-btn:hover { border-color: var(--accent); color: var(--accent); }
+.owv .flag select, .owv .flag-split input[type=number] { font: inherit; font-size: 12px; max-width: 8em; }
+.owv .flag-split { flex-direction: column; align-items: flex-start; }
+.owv .flag-split div { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.owv .party-count { margin-left: 2px; font-weight: 700; color: var(--accent); }
+.owv .party-dialog { max-width: min(720px, 94vw); }
+.owv .party-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.owv .party-list li { padding: 4px 0; border-top: 1px solid var(--line); }
+.owv .party-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0; font-size: 13px; }
+.owv .party-row input[type=number] { width: 5em; }
+.owv .light-wait { flex-wrap: wrap; gap: 4px; }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.0 — unreleased
+
+Needs openworld-core 0.13 (`openworld-core/play`; OWF 0.17, PLAY 0.1.0). The bundle includes the play code.
+
+The viewer runs on a play: the game's copy of the world (what is so now), the characters and parties, and the log of actions. Every change the DM makes is an action applied by core and reported to the host.
+
+- **New mount options.** `play` (a play file, object or text), `party` (the party the view follows), `worldSha256` / `worldBytes` (the hash check of PLAY §3.1; skipped without), `onAction(action, play)` (after each action, with the whole updated play to keep; `action` is `null` when the viewer made or converted the play), `partyTraits(party, characters)` (default: slowest pace, best darkvision of the party's characters), `carried(party)` (the lights carried; default: the Light panel). A play that is for another world, or stops at an action that does not apply, is said in a bar and nothing is written into it.
+- **Old hosts keep working.** `state` (Appendix A) without `play` is converted once (`convertOldState`) and reported with `onAction(null, play)`. `onChange(state)` is still called after every change, with the play in `state.play`: a host that stores the state whole keeps the play; one that drops the key gets a new conversion at the next mount. Without `onAction` or `onChange` the state, with the play, stays in `localStorage` under the same key (an old stored state is converted at the first mount). `onPlay` also gets `play` and `party`.
+- **Actions instead of marks.** Boxes and buttons on cards write `open`/`close`/`lock`/`unlock`, `light`/`put-out`, `take`, `kill`/`revive`, `capture`/`release`, `set-attitude`, `trigger`/`arm`/`disarm`, `happen`, `find`/`see`/`give`, `encounter`, `remove`, `place` and `split-group` ("Some leave…"). What an action cannot undo (found, seen, given, happened) is a disabled box. Going through a door writes the actions it needs. An action that does not apply says why and changes nothing.
+- **0.17 state shown.** Defeated mobs and dead npcs, taken loot, captured, attitude, happened events and traps not armed show as chips and as done; a mob or npc with no parent is in the Party window under "Whereabouts unknown", with a button that places it in the party's place.
+- **Party window** (Party button): the clock of the party followed with Wait, parties (follow one, split, join), characters with pace and darkvision, forming a party.
+- **Travel and Light** use core: a trip writes `go` with the route, the pace and the dice the panel rolled (`random` as before), then an `encounter` for each entry that came up; the pace comes from the party's characters. Light shades the plan with `lightOf` and the carried lights; the day/night field is the party's clock, with Wait buttons.
+- **Player's screen**: `mount(el, { player: true, world, play, party })` and `update({ play, party })` show core's `view(game, party)`; `world`, `visited`, `night`, `here` as sent by a host still work. `browse: false` is unchanged.
+- **API**: `getPlay()`, `setPlay(play, party)`, `apply(action)`, `game`, `parties`, `partyId`, `followParty(id)`; `setState` takes a state with `play` in it.
+- **Gone**: "Reset visited places" and the "visited" chip's hide button (a log cannot un-visit; "Reset the whole game" starts a new log), the "Players see this" ticks (the lines now say what the party's view holds), the day/night select, and the `:shown` flags.
+- `npm test` runs the tests of `src/play-bridge.js`.
+
 ## 0.20.0 — 2026-12-22
 
 Needs openworld-core 0.12 (OWF 0.16).
