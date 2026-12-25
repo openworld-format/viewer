@@ -91,6 +91,14 @@ export function freshId(game, base) {
   for (let n = 2; ; n++) if (!taken.has(`${root}-${n}`)) return `${root}-${n}`;
 }
 
+/** the `encounter` action for an entry of a table: a template the entry brings is made an instance with an id of its own; null when the table has no such entry */
+export function encounterAction(game, table, index) {
+  const t = game.world.objects.find((o) => o.id === table), entry = t?.entries?.[index];
+  if (!entry) return null;
+  const mob = typeof entry.mob === "string" ? game.world.objects.find((o) => o.id === entry.mob) : null;
+  return { do: "encounter", table, entry: index, ...(mob?.template === true ? { add: freshId(game, `${mob.id}-1`) } : {}) };
+}
+
 /** what a box (a key of the old state) stands for, as the action that sets it: { actions } or { error } (nothing to write when it is so already: { actions: [] }) */
 export function flagActions(key, checked, game) {
   const parts = key.split(":");
@@ -100,10 +108,8 @@ export function flagActions(key, checked, game) {
   if (parts.length === 3 && parts[2] === "found" && (parts[1] === "a" || parts[1] === "b")) return checked ? one({ do: "find", target: parts[0], side: parts[1] }) : never("what a party found stays found");
   if (parts.length === 3 && parts[1] === "seq") {
     if (!checked) return never("an entry that happened stays used");
-    const t = obj(parts[0]), index = Number(parts[2]), entry = t?.entries?.[index];
-    if (!entry) return never(`${parts[0]} has no entry ${parts[2]}`);
-    const mob = typeof entry.mob === "string" ? obj(entry.mob) : null;
-    return one({ do: "encounter", table: parts[0], entry: index, ...(mob?.template === true ? { add: freshId(game, `${mob.id}-1`) } : {}) });
+    const a = encounterAction(game, parts[0], Number(parts[2]));
+    return a ? one(a) : never(`${parts[0]} has no entry ${parts[2]}`);
   }
   if (parts.length !== 2) return never(`no action for ${key}`);
   const [id, what] = parts, o = obj(id);
