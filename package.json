@@ -50,6 +50,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node --test test/",
     "prepare": "node scripts/build.mjs",
     "demo": "node scripts/build.mjs && node scripts/serve.mjs"
   },
