@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.1 — unreleased
+## 0.21.1 — 2026-12-25
 
 - **The "visited" chip** of a place is plain text again: it was still drawn as a button ("visited ×") with nothing behind it, since a log cannot un-visit a place.
 - The README describes the play layer (play, `onAction`, the old state, players' screens, "Players see this" writing `see`, `give` or `find`).
