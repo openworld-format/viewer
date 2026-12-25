@@ -55,10 +55,7 @@ function fresh(world, sha, given) {
   const state = isObj(given.state) ? given.state : {};
   if (!sha && !WARNED) { WARNED = true; console.warn("openworld-viewer: pass worldBytes or worldSha256 so the play can be checked"); }
   try {
-    // core needs a hash to convert; a stand-in is used and taken out of the play again
-    const { play, left } = convertOldState(world, state, { sha256: sha ?? "0".repeat(64), here: typeof state.party === "string" ? state.party : given.here });
-    if (sha) return { game: replay(world, play, {}), play, from: "converted", converted: true, left, error: null };
-    delete play.world.sha256;
+    const { play, left } = convertOldState(world, state, { ...(sha ? { sha256: sha } : {}), here: typeof state.party === "string" ? state.party : given.here });
     return { game: replay(world, play, {}), play, from: "converted", converted: true, left, error: null };
   } catch {
     const play = NO_PARTY(world, sha), game = replay(world, play, {});
