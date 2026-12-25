@@ -18,6 +18,7 @@ The viewer runs on a play: the game's copy of the world (what is so now), the ch
 - **Undo**: an Undo button (and Ctrl/⌘+Z) drops the last action of the log and replays it; its title says what it undoes ("Undo: open Cellar door"). The host is told with `onAction(null, play)`: the play was replaced, like the conversion case.
 - **"Players see this"** ticks write `see` (a clue), `give` (a document) or `find` (a hidden thing or a trap with `detect`); once ticked they stay (Undo is the way back). A thing the party sees when it is there has nothing to write and says so.
 - A `go` with `travel` marks what core's `visited` holds; the viewer adds nothing of its own to it.
+- **Exports**: `view(game, partyId, opts)` and `worldHash(textOrBytes)` (core's, from `openworld-core/play`), on the global and as named exports.
 - `npm test` runs the tests of `src/play-bridge.js`.
 
 ## 0.20.0 — 2026-12-22
