@@ -126,3 +126,17 @@ test("without the hash of the world's file the play names none", () => {
   assert.equal(g.error, null);
   assert.equal(g.game.parties.length, 1);
 });
+
+test("knocked out, defeated, and a party that ended", async () => {
+  const { viewOf, defeated } = await import("../src/play-bridge.js");
+  let g = startGame(world, { sha256: SHA }).game;
+  assert.deepEqual(flagActions("rat:out", true, g).actions, [{ do: "knock-out", target: "rat" }]);
+  assert.deepEqual(flagActions("rat:out", false, g).actions, [{ do: "wake", target: "rat" }]);
+  g = apply(g, { do: "knock-out", party: "party", target: "rat" }).game;
+  assert.equal(stateOf(g, g.parties[0]).flags["rat:done"], true); // dealt with, though alive
+  assert.equal(defeated(g.world.objects.find((o) => o.id === "rat")), true);
+  assert.ok(viewOf(g, "party"));
+  g = apply(g, { do: "remove-character", character: "the-party" }).game;
+  assert.equal(g.parties.length, 0);
+  assert.equal(viewOf(g, "party"), null);
+});

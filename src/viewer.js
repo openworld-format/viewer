@@ -19,7 +19,7 @@ import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSl
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { startGame, stateOf, flagActions, encounterAction, describeAction, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -737,7 +737,7 @@ export function mount(element, options = {}) {
     if (text && !stay) SAY_TIMER = setTimeout(() => { box.hidden = true; }, 9000);
   }
   CLEANUP.push(() => clearTimeout(SAY_TIMER));
-  const NO_PARTY_ACTIONS = new Set(["add-character", "set-characteristics"]);
+  const NO_PARTY_ACTIONS = new Set(["add-character", "set-characteristics", "remove-character"]);
   // One action, for the party followed unless it names one: applied by core, kept in the log, reported to the host. Where it does not apply
   // nothing changes and the DM is told why. `draw: false` leaves the page as it is (a move that is part of drawing it). Gives core's result, or null.
   function act(action, { draw = true } = {}) {
@@ -751,7 +751,7 @@ export function mount(element, options = {}) {
     GAME = r.game;
     LOG = { ...LOG, log: [...LOG.log, full] };
     if (PID === null || (full.do === "form" && !party())) PID = party(full.party)?.id ?? PID;
-    if (!party() && GAME.parties.length) PID = GAME.parties[0].id;
+    if (!party()) PID = GAME.parties[0]?.id ?? null; // the party followed ended: another, or none
     indexGame();
     readGame();
     report(full);
@@ -789,7 +789,7 @@ export function mount(element, options = {}) {
   // { things, blocked }: the ids the players of the party followed see now
   const seeNow = () => {
     let ids = [];
-    try { if (GAME && PID) ids = PL.view(GAME, PID).world.objects.map((o) => o.id); } catch (err) { console.error(err); }
+    try { const v = GAME && PID ? viewOf(GAME, PID) : null; if (v) ids = v.world.objects.map((o) => o.id); } catch (err) { console.error(err); }
     return { things: new Set(ids), blocked: new Set() };
   };
   const playersSee = (id) => (SEE ??= seeNow()).things.has(id);
@@ -806,7 +806,7 @@ export function mount(element, options = {}) {
     if (DONE_LABELS[o.type] && !(o.type === "event" && o.repeat === "each")) out.push({ key: `${o.id}:done`, label: t(DONE_LABELS[o.type]), once: o.type === "clue" || o.type === "document" || o.type === "event" });
     if (o.type === "trap") out.push({ key: `${o.id}:armed`, label: t("armed"), on: o.armed !== false }, { button: "trigger", id: o.id, label: t("Trigger"), title: t("The trap goes off") });
     if (o.type === "mob" || o.type === "npc") {
-      out.push({ key: `${o.id}:captured`, label: t("captured"), on: o.captured === true }, { attitude: o });
+      out.push({ key: `${o.id}:out`, label: t("knocked out"), on: o.conscious === false }, { key: `${o.id}:captured`, label: t("captured"), on: o.captured === true }, { attitude: o });
       if (o.parent) out.push({ button: "remove", id: o.id, label: t("Gone"), title: t("It has left: nobody knows where it is") });
       if (o.type === "mob" && members(o) > 1) out.push({ split: o });
     }
@@ -830,6 +830,8 @@ export function mount(element, options = {}) {
     if (/:lit$/.test(k)) return !!o && isLit(o);
     if (/:shown$/.test(k)) return !!o && playersSee(o.id);
     if (/:armed$/.test(k)) return o?.armed !== false;
+    if (/:out$/.test(k)) return o?.conscious === false;
+    if (/:done$/.test(k) && (o?.type === "mob" || o?.type === "npc")) return o.alive === false; // the box says dead; the card is done also when knocked out or captured
     if (/:captured$/.test(k)) return o?.captured === true;
     return flagged(k);
   }
@@ -858,8 +860,10 @@ export function mount(element, options = {}) {
     const out = []; // [words, only the DM's]
     const creature = o.type === "mob" || o.type === "npc";
     if (creature && o.alive === false) out.push([t(o.type === "mob" ? "defeated" : "dead")]);
-    if (creature && o.captured === true) out.push([t("captured"), true]);
-    if (creature && o.attitude) out.push([ATTITUDES[o.attitude] || o.attitude, true]);
+    if (creature && o.alive !== false && o.conscious === false) out.push([t("knocked out")]);
+    if (creature && o.captured === true) out.push([t("captured")]);
+    // the players are told a creature's attitude only once it is defeated (core's view)
+    if (creature && o.attitude) out.push([ATTITUDES[o.attitude] || o.attitude, !defeated(o)]);
     if (o.type === "loot" && o.taken === true) out.push([t("taken")]);
     if (o.type === "event" && o.happened === true) out.push([t("happened"), true]);
     if (o.type === "trap" && o.armed === false) out.push([t("not armed"), true]);
@@ -895,7 +899,7 @@ export function mount(element, options = {}) {
     const shut = ["locked", "barred"].includes(authoredClosure(p)), open = isOpen(p);
     return `<label class="flag door-flag"><input type="checkbox" data-door="${esc(p.id)}"${open ? " checked" : ""}>${t("open")}</label>`
       + (shut ? `<button type="button" class="flag flag-btn" data-act="unlock" data-id="${esc(p.id)}" title="${esc(t(authoredClosure(p) === "locked" ? "Locked" : "Barred"))}">${t(authoredClosure(p) === "locked" ? "Unlock" : "Lift the bar")}</button>`
-        : !open ? `<button type="button" class="flag flag-btn" data-act="lock" data-id="${esc(p.id)}">${t("Lock")}</button>` : "");
+        : !open ? `<button type="button" class="flag flag-btn" data-act="lock" data-id="${esc(p.id)}">${t("Lock the door")}</button>` : "");
   };
 
   // reflect flags on the page without re-rendering (keeps hover cards and scroll)
@@ -3707,11 +3711,13 @@ export function mount(element, options = {}) {
     const given = typeof o.world === "string" ? JSON.parse(o.world) : o.world;
     if (o.play) {
       const g = startGame(given, { play: o.play, sha256: o.worldSha256, bytes: o.worldBytes });
-      const pid = g.game.parties.find((p) => p.id === o.party)?.id ?? g.game.parties[0]?.id;
+      const pid = o.party ? g.game.parties.find((p) => p.id === o.party)?.id : g.game.parties[0]?.id;
+      // a party that ended (or none left) has no view: nothing of the world is shown, never another party's
+      if (!pid) return { world: { format: "openworld", version: given.version, world: { title: given.world?.title || "" }, objects: [{ id: "ended", type: "location", name: t("This party has ended"), description: t("This party has ended") }] }, state: { visited: [], flags: {} }, here: "ended" };
       if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", g.error.reason) : t("The play stops at action {0}: {1}", g.error.index + 1, g.error.reason), true);
       if (pid) {
-        const v = PL.view(g.game, pid);
-        return { world: v.world, state: { visited: v.visited, night: v.night, flags: stateOf({ world: v.world }, null).flags }, here: v.here };
+        const v = viewOf(g.game, pid);
+        if (v) return { world: v.world, state: { visited: v.visited, night: v.night, flags: stateOf({ world: v.world }, null).flags }, here: v.here };
       }
     }
     const fromWorld = stateOf({ world: given }, null).flags;
@@ -3758,6 +3764,15 @@ export function mount(element, options = {}) {
     report(null);
     redrawPlans();
     redrawGame();
+  }
+  // a character leaves the game (PLAY.md §6.1); when it was the last of the party followed, that party ends and the view follows another
+  function leaveGame(id) {
+    const c = GAME.characters.find((x) => x.id === id);
+    if (!c || !confirm(t("{0} leaves the game? This is written in the log (Undo takes it back).", c.name))) return;
+    const before = PID;
+    if (!act({ do: "remove-character", character: id })) return;
+    if (PID !== before && party()) followParty(PID);
+    refreshParty();
   }
   // the view follows another party
   function followParty(id) {
@@ -3812,8 +3827,10 @@ export function mount(element, options = {}) {
       <input name="name" placeholder="${esc(t("Name of the party"))}" required> <button class="btn" type="submit">${esc(t("Form"))}</button></form>`);
     parts.push(`<h3>${esc(t("Characters"))}</h3><ul class="party-list">${chars.map((c) => `<li><form class="party-row" data-party-form="traits" data-character="${esc(c.id)}"><b>${esc(c.name)}</b>
       <label>${esc(t("pace per day"))} ${distanceField("pace", c.characteristics?.pace, ["mi", "km"])}</label>
-      <label>${esc(t("darkvision"))} ${distanceField("darkvision", c.characteristics?.darkvision, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Save"))}</button></form></li>`).join("")}</ul>
+      <label>${esc(t("darkvision"))} ${distanceField("darkvision", c.characteristics?.darkvision, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Save"))}</button>
+      <button class="btn" type="button" data-leave="${esc(c.id)}" title="${esc(t("The character leaves the game"))}">${esc(t("Leaves the game"))}</button></form></li>`).join("")}</ul>
       <form class="party-row" data-party-form="character"><b>${esc(t("Add a character"))}</b> <input name="name" placeholder="${esc(t("Name"))}" required>
+      <label>${esc(t("Joins"))} <select name="party"><option value="">${esc(t("no party"))}</option>${GAME.parties.map((p) => `<option value="${esc(p.id)}"${p.id === PID ? " selected" : ""}>${esc(p.id)}</option>`).join("")}</select></label>
       <label>${esc(t("pace per day"))} ${distanceField("pace", null, ["mi", "km"])}</label> <label>${esc(t("darkvision"))} ${distanceField("darkvision", null, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Add"))}</button></form>`);
     const far = atLargeOf(GAME);
     parts.push(`<h3>${esc(t("Whereabouts unknown"))}</h3>${far.length ? `<ul class="party-list">${far.map((o) => `<li>${esc(o.name)} <button class="btn" type="button" data-act="place" data-id="${esc(o.id)}">${esc(t("Place in {0}", placeName(partyId() ?? HERE)))}</button></li>`).join("")}</ul>` : `<p class="travel-note">${esc(t("Nobody is missing."))}</p>`}`);
@@ -3844,7 +3861,7 @@ export function mount(element, options = {}) {
     else if (kind === "join") act({ do: "join", party: f.dataset.party, with: f.elements.with.value });
     else if (kind === "form") { const at = partyId() ?? HERE; if (picked.length) act({ do: "form", party: freshId(GAME, name), characters: picked, place: at }); }
     else if (kind === "traits") { const { set, unset } = traitsSet(f); act({ do: "set-characteristics", character: f.dataset.character, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) }); }
-    else if (kind === "character") { const { set } = traitsSet(f); act({ do: "add-character", character: freshId(GAME, name), name, ...(Object.keys(set).length ? { characteristics: set } : {}) }); }
+    else if (kind === "character") { const { set } = traitsSet(f); act({ do: "add-character", character: freshId(GAME, name), name, ...(f.elements.party.value ? { party: f.elements.party.value } : {}), ...(Object.keys(set).length ? { characteristics: set } : {}) }); }
     refreshParty();
   });
 
@@ -3915,6 +3932,8 @@ export function mount(element, options = {}) {
     if (ev.target.closest("[data-to-party]")) return partyOf() && go(partyOf());
     if (ev.target.closest("[data-msg-close]")) return say("");
     if (ev.target.closest("[data-undo]")) return undoLast();
+    const lv2 = ev.target.closest("[data-leave]");
+    if (lv2) return leaveGame(lv2.dataset.leave);
     if (ev.target.closest("[data-party-open]")) return openParty();
     if (ev.target.closest("[data-party-close]")) return;
     const ac2 = ev.target.closest("[data-act]");

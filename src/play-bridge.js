@@ -1,9 +1,15 @@
 // The viewer's side of play (PLAY.md 0.1.0, openworld-core 0.13 `openworld-core/play`): starting a game from what the host gives, the old
 // play state (SPEC Appendix A) as a view of a game, the action a box on a card stands for, and the small computations a viewer adds to
 // what core gives (a party's pace and darkvision from its characters, the dice of a journey). No DOM here.
-import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, PLAY_VERSION } from "openworld-core/play";
+import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, defeated, view as coreView, PLAY_VERSION } from "openworld-core/play";
 
-export { replay, apply, atLarge, isNight };
+export { replay, apply, atLarge, isNight, defeated };
+
+/** core's `view` of a party, or null when the party is not in the game any more (it ended in a `join`, or its last character left) */
+export function viewOf(game, party, options) {
+  const id = typeof party === "string" ? party : party?.id;
+  return Array.isArray(game?.parties) && game.parties.some((p) => p.id === id) ? coreView(game, id, options) : null;
+}
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const hexOf = (s) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
@@ -71,7 +77,7 @@ export function stateOf(game, party) {
   const flags = {};
   for (const o of game.world.objects) {
     const id = o.id;
-    if ((o.type === "mob" || o.type === "npc") && o.alive === false) flags[`${id}:done`] = true;
+    if ((o.type === "mob" || o.type === "npc") && defeated(o)) flags[`${id}:done`] = true; // dead, knocked out or captured: dealt with
     else if (o.type === "loot" && o.taken === true) flags[`${id}:done`] = true;
     else if (o.type === "trap" && o.armed === false) flags[`${id}:disarmed`] = true;
     else if (o.type === "event" && o.happened === true) flags[`${id}:done`] = true;
@@ -131,6 +137,7 @@ export function flagActions(key, checked, game) {
       if (o.visibility === "hidden" || (o.type === "trap" && o.detect)) return one({ do: "find", target: id });
       return never("the players see this when the party is there: there is nothing to write");
     }
+    case "out": return one({ do: checked ? "knock-out" : "wake", target: id });
     case "captured": return one({ do: checked ? "capture" : "release", target: id });
     case "alive": return one({ do: checked ? "revive" : "kill", target: id });
     case "done":
