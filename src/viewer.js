@@ -2094,8 +2094,9 @@ export function mount(element, options = {}) {
       }
     } }));
     if (floorD) floor.push(`<path class="c-floor" d="${floorD}"/>`, ...[...grounds].sort(([a], [b]) => a.localeCompare(b)).flatMap(([k, d]) => kindPaths(k.slice(2), d, k[0] === "0")));
-    // on a flat plan the lines between cells stay in sight over the ground (each cell's lines were drawn over its neighbours' ground)
-    if (floorD && grounds.size && !round) floor.push(`<path class="c-edges" d="${floorD}"/>`);
+    // on a flat plan the lines between cells are drawn a second time, over the ground: each cell used to draw its own, so a
+    // line between two cells was drawn twice and showed through a neighbour's ground
+    if (floorD && !round) floor.push(`<path class="c-edges" d="${floorD}"/>`);
     // doors: one opening per run of joined edges. Closed, a line across it; opened, one leaf
     // for a one-cell door, or two leaves hinged at the two ends of a wider one (§8.9)
     for (const [id, edges] of doorEdges) {
@@ -3017,6 +3018,7 @@ export function mount(element, options = {}) {
   const VIEWS = new WeakMap();
   // plan units to pixels from the top left of the plan, worked out from the view and the turn: asking the
   // browser (getScreenCTM) makes it restyle and lay out the whole plan, at every step of a zoom or a pan
+  // (it takes the svg to fill the plan element exactly, as .scene-svg does: inset 0, no border or padding on #plan)
   function planMatrix(g) {
     const view = VIEWS.get(g.ownerSVGElement);
     if (!view) return null;
