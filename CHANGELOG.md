@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0 — 2026-12-26
+
+Two new mount options, both optional; nothing changes when they are left out.
+
+- **Marker pins: `marker: true` on a pin** (`pins: [{ location, label, title, marker: true }]`, also with `setPins`): the pin is a plain icon (the `label`, or the pin icon without one), centred on the drawn place that is, or holds, its location, on the plan and on the graph, and still shown from the places around. It is not a button: no hover, no pointer cursor, no click, not in the tab order, and the pointer goes through it to what is under it. Its `title` is not a tooltip (that would need the pointer); it is the icon's accessible name. Pins without `marker` are as before. In the player's view too.
+- **`onSelect({ id, type })`**: called when the DM clicks an object on a place's card or its marker on the plan, with the world's own object id and its type (`npc`, `mob`, `loot`, `trap`, `document`, `clue`, `fixture`, `event`, `service`…). Not called with `player: true`. The click does what it did; the page is only told. A throwing callback is logged, like `onNavigate`.
+
 ## 0.24.0 — 2026-12-26
 
 - **Moving between neighbours keeps the zoom**: going to another place under the same parent (two rooms of a dungeon level, two areas of a map) keeps the view's scale, in metres to a pixel from each place's cell size (the same pixels to a cell when a place has none), by hand or fitted; a place that does not fit at that scale is fitted as before, and the zoom is never raised, except that a place that would fill less than 30% of the plan at that scale (neighbours with very different cell sizes) opens fitted as before. A glide between them ends on that scale. Going to a parent or a child, opening the first place and any other move are as before (a place opens fitted, at most 40 px a cell, 80 for the places inside a place). In the player's view too. The opening zoom is now measured beside the travel panel when it is open, as the plan is drawn.
