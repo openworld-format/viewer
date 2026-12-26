@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Unreleased (0.25.0)
 
 Two new mount options, both optional; nothing changes when they are left out.
 

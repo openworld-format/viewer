@@ -4054,8 +4054,7 @@ export function mount(element, options = {}) {
       return SHARING ? quiet(() => (at ? view(at) : route())) : route();
     }
     const mk = ev.target.closest(".mk[data-mark]");
-    if (mk) tellSelected(mk.dataset.mark);
-    if (mk) return openItem(mk.dataset.mark, true);
+    if (mk) { tellSelected(mk.dataset.mark); return openItem(mk.dataset.mark, true); }
     const it = ev.target.closest(".item-toggle");
     if (it) { const el = it.closest(".item"); tellSelected(el.dataset.item); return setItem(el, !el.classList.contains("open")); }
     const tb = ev.target.closest("[data-turn]");
