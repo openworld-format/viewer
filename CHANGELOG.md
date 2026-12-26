@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.25.0)
+## 0.25.0 — 2026-12-26
 
 Two new mount options, both optional; nothing changes when they are left out.
 
