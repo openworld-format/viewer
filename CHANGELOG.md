@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (0.24.0)
+## 0.24.0 — 2026-12-26
 
-- **Moving between neighbours keeps the zoom**: going to another place under the same parent (two rooms of a dungeon level, two areas of a map) keeps the view's scale, in metres to a pixel from each place's cell size (the same pixels to a cell when a place has none), by hand or fitted; a place that does not fit at that scale is fitted as before, and the zoom is never raised. A glide between them ends on that scale. Going to a parent or a child, opening the first place and any other move are as before (a place opens fitted, at most 40 px a cell, 80 for the places inside a place). In the player's view too.
+- **Moving between neighbours keeps the zoom**: going to another place under the same parent (two rooms of a dungeon level, two areas of a map) keeps the view's scale, in metres to a pixel from each place's cell size (the same pixels to a cell when a place has none), by hand or fitted; a place that does not fit at that scale is fitted as before, and the zoom is never raised, except that a place that would fill less than 30% of the plan at that scale (neighbours with very different cell sizes) opens fitted as before. A glide between them ends on that scale. Going to a parent or a child, opening the first place and any other move are as before (a place opens fitted, at most 40 px a cell, 80 for the places inside a place). In the player's view too. The opening zoom is now measured beside the travel panel when it is open, as the plan is drawn.
 
 ## 0.23.1 — 2026-12-26
 
