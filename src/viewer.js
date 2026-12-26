@@ -2258,6 +2258,45 @@ export function mount(element, options = {}) {
   const boxOf = ({ x0, y0, x1, y1 }) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
   const unionOf = (boxes) => ({ x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)), x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)) });
 
+  // the real size of one cell of a place's grid, in metres; 0 when it has none that can be told
+  const GRID_METRES = { ft: 0.3048, m: 1, mi: 1609.344, km: 1000 };
+  function cellMetres(id) {
+    const g = id && get(id) ? gridOf(id) : null;
+    return g && g.size > 0 && Object.hasOwn(GRID_METRES, g.unit) ? g.size * GRID_METRES[g.unit] : 0;
+  }
+  // two places with the same parent: moving between them keeps the zoom
+  const siblings = (a, b) => !!a?.parent && a.parent === b?.parent;
+  const bothDrawn = (before) => !!before.scale && before.kind !== "graph" && SCENE.kind !== "graph";
+  // the scale of the view before, for the place now opening: the same metres to a pixel when both
+  // grids have a size, else the same pixels to a cell
+  function keptScale(before, loc) {
+    const was = cellMetres(before.loc), now = cellMetres(loc);
+    return was && now ? before.scale * now / was : before.scale;
+  }
+  // between siblings the zoom is kept, and only lowered for a place that does not fit at it: never raised
+  function siblingZoom(before, r) {
+    if (SCENE.round?.globe || !bothDrawn(before) || !siblings(get(before.loc), get(SCENE.loc))) return null;
+    const { base } = sceneScales(r);
+    const [, , w, h] = fitBox(SCENE.box, SCENE.angle), share = SCENE.fill ? 0.94 : 0.86;
+    const kept = keptScale(before, SCENE.loc), fits = kept <= (r.width * share) / w && kept <= (r.height * share) / h;
+    // lost in the middle of the screen at that scale (cells of very different sizes): as for any other move
+    if (fits && w * kept < r.width * 0.3 && h * kept < r.height * 0.3) return null;
+    SCENE.low = (fits ? kept : Math.min(kept, base)) / base; // the farthest zoom of this place goes down to it
+    return SCENE.low;
+  }
+  // the zoom a place opens at when it is not the same place: that of the siblings' rule, else the same
+  // zoom as before when the place fits at it, and is not lost in the middle of the screen, on the same grid
+  function openingZoom(before, r) {
+    const kept = siblingZoom(before, r);
+    if (kept !== null) return kept;
+    const comparable = before.scale && before.grid !== null && before.kind && before.kind !== "graph" && SCENE.kind !== "graph"
+      && before.grid === JSON.stringify(gridOf(SCENE.loc) ?? null);
+    if (!comparable) return 1;
+    const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
+    const fits = w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94;
+    const seen = w * before.scale >= r.width * 0.3 || h * before.scale >= r.height * 0.3;
+    return fits && seen ? before.scale / sceneScales(r).base : 1;
+  }
   // a new view: another place opens centred on it, at the zoom of the view before when it fits on
   // the screen at that zoom and is drawn on the same grid, else at its opening zoom; the same place
   // keeps its view
@@ -2274,21 +2313,14 @@ export function mount(element, options = {}) {
       const [px, py] = turned(SCENE.pan, -SCENE.angle);
       glide = { round: was0.centre, at: [SCENE.box.cx + px, SCENE.box.cy + py], scale: SCENE.scale };
     }
-    const before = { kind: SCENE.kind, scale: SCENE.scale, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
+    const before = { kind: SCENE.kind, scale: SCENE.scale, loc: SCENE.loc, grid: SCENE.loc && get(SCENE.loc) ? JSON.stringify(gridOf(SCENE.loc) ?? null) : null };
     Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null, round: null, drawn: null }, s);
     if (!same) {
       SCENE.zoom = 1;
+      SCENE.low = undefined;
       SCENE.home = true;
-      const r = byId("plan").getBoundingClientRect();
-      const comparable = before.scale && before.grid !== null && before.kind && before.kind !== "graph" && SCENE.kind !== "graph"
-        && before.grid === JSON.stringify(gridOf(SCENE.loc) ?? null);
-      if (comparable && r.width && r.height) {
-        const [, , w, h] = fitBox(SCENE.box, SCENE.angle);
-        // the same zoom as before when the place fits at it, and is not lost in the middle of the screen
-        const fits = w * before.scale <= r.width * 0.94 && h * before.scale <= r.height * 0.94;
-        const seen = w * before.scale >= r.width * 0.3 || h * before.scale >= r.height * 0.3;
-        if (fits && seen) SCENE.zoom = before.scale / sceneScales(r).base;
-      }
+      const r = planArea(); // the part beside the travel panel, as fitScene draws in it
+      if (r.width && r.height) SCENE.zoom = openingZoom(before, r);
       SCENE.zoom0 = SCENE.zoom;
     }
     // moving to a place on another map: a zoom through it, from the plan as it was (viewer 0.12.1)
@@ -2644,7 +2676,7 @@ export function mount(element, options = {}) {
     const [, , fw, fh] = fitBox(SCENE.full || SCENE.box, SCENE.angle);
     const all = Math.max(once, Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh));
     const max = SCENE.kind === "graph" ? 1 : Math.max(1, ZOOM_CELL_PX / SCENE_C / base);
-    return { base, min: Math.min(1, all / base), max };
+    return { base, min: Math.min(1, all / base, SCENE.low ?? 1), max };
   }
   // the pixels of the screen a cylinder goes round in: its width, or its height when the plan is turned
   const across = (r) => (Math.round(SCENE.angle / 90) % 2 ? r.height : r.width);
