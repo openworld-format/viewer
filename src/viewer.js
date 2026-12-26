@@ -2264,8 +2264,9 @@ export function mount(element, options = {}) {
     const g = id && get(id) ? gridOf(id) : null;
     return g && g.size > 0 && Object.hasOwn(GRID_METRES, g.unit) ? g.size * GRID_METRES[g.unit] : 0;
   }
-  // two places under the same parent, or placed on the same map through a group: moving between them keeps the zoom
-  const siblings = (a, b) => !!a && !!b && !!mapIdOf(a) && mapIdOf(a) === mapIdOf(b) && !isWithin(a.id, b.id) && !isWithin(b.id, a.id);
+  // two places with the same parent: moving between them keeps the zoom
+  const siblings = (a, b) => !!a?.parent && a.parent === b?.parent;
+  const bothDrawn = (before) => !!before.scale && before.kind !== "graph" && SCENE.kind !== "graph";
   // the scale of the view before, for the place now opening: the same metres to a pixel when both
   // grids have a size, else the same pixels to a cell
   function keptScale(before, loc) {
@@ -2274,10 +2275,12 @@ export function mount(element, options = {}) {
   }
   // between siblings the zoom is kept, and only lowered for a place that does not fit at it: never raised
   function siblingZoom(before, r) {
-    if (SCENE.round?.globe || !before.scale || before.kind === "graph" || SCENE.kind === "graph" || !siblings(get(before.loc), get(SCENE.loc))) return null;
+    if (SCENE.round?.globe || !bothDrawn(before) || !siblings(get(before.loc), get(SCENE.loc))) return null;
     const { base } = sceneScales(r);
     const [, , w, h] = fitBox(SCENE.box, SCENE.angle), share = SCENE.fill ? 0.94 : 0.86;
     const kept = keptScale(before, SCENE.loc), fits = kept <= (r.width * share) / w && kept <= (r.height * share) / h;
+    // lost in the middle of the screen at that scale (cells of very different sizes): as for any other move
+    if (fits && w * kept < r.width * 0.3 && h * kept < r.height * 0.3) return null;
     SCENE.low = (fits ? kept : Math.min(kept, base)) / base; // the farthest zoom of this place goes down to it
     return SCENE.low;
   }
@@ -2316,7 +2319,7 @@ export function mount(element, options = {}) {
       SCENE.zoom = 1;
       SCENE.low = undefined;
       SCENE.home = true;
-      const r = byId("plan").getBoundingClientRect();
+      const r = planArea(); // the part beside the travel panel, as fitScene draws in it
       if (r.width && r.height) SCENE.zoom = openingZoom(before, r);
       SCENE.zoom0 = SCENE.zoom;
     }
