@@ -2045,9 +2045,10 @@ export function mount(element, options = {}) {
     const doorEdges = new Map(); // passage id -> [{ a, b, c }] its door edges, and the centre of each one's cell
     const mean = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    // on a round map, all the cells of one kind are one path: it is drawn again at each move
+    // all the cells of one kind are one path (a hex map of thousands of cells has a few dozen shapes, not
+    // thousands of them); on a round map the path is drawn again at each move
     const grounds = new Map();
-    const paint = (kind, d, asGround) => { if (!round) return floor.push(...kindPaths(kind, d, asGround)); const k = `${asGround ? 0 : 1}|${kind}`; grounds.set(k, (grounds.get(k) || "") + d); };
+    const paint = (kind, d, asGround) => { const k = `${asGround ? 0 : 1}|${kind}`; grounds.set(k, (grounds.get(k) || "") + d); };
     let floorD = "";
     const flat = (x, y) => [{ pts: sh.corners(x, y).map(P), c: P(sh.centre(x, y)), near: true, twin: false }];
     const onRound = (x, y) => { const c = sh.mapCell(x, y); return c ? round.at(...c) : []; };
@@ -2057,7 +2058,8 @@ export function mount(element, options = {}) {
       if (openRoom && g !== "#" && !twin) openC.push(c);
       if (g === "#") { solid.push(d); continue; }
       if (!twin) for (const [px, py] of pts) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
-      if (round) floorD += d; else { floor.push(`<path class="c-floor" d="${d}"/>`); lightCells.push([x + o.x, y + o.y, d]); }
+      floorD += d;
+      if (!round) lightCells.push([x + o.x, y + o.y, d]);
       const look = groundOf(g) || (g in legend ? groundAround(x, y) : null);
       if (openRoom) { const k = look && look !== "road" && look !== "difficult" ? look : ground; openD.set(k, (openD.get(k) || "") + d); }
       // a cell of another kind than its location's ground is drawn as that kind alone
@@ -2111,9 +2113,9 @@ export function mount(element, options = {}) {
       }
     }
     return {
-      lightCells, lightD: floorD, // the cells with their paths, for the shading by light (flat maps), and a round room's floor
-      body: `${floor.join("")}<path class="c-solid" d="${solid.join("")}"/><path class="c-bound c-inner" d="${inner.join("")}"/><path class="c-bound" d="${bounds.join("")}"/><path class="c-wall" d="${walls.join("")}"/><path class="c-door" d="${doors.join("")}"/>`
-        + `<path class="c-door-closed" d="${closedDoors.join("")}"/><path class="c-door-leaf" d="${leaves.join("")}"/><path class="c-secret" d="${secrets.join("")}"/>`,
+      lightCells, lightD: round ? floorD : "", // the cells with their paths, for the shading by light (flat maps), and a round room's floor
+      body: floor.join("") + [["c-solid", solid], ["c-bound c-inner", inner], ["c-bound", bounds], ["c-wall", walls], ["c-door", doors],
+        ["c-door-closed", closedDoors], ["c-door-leaf", leaves], ["c-secret", secrets]].filter(([, d]) => d.length).map(([cls, d]) => `<path class="${cls}" d="${d.join("")}"/>`).join(""),
       // the label goes at the room's middle, or on its own cell nearest to it when that is not in it
       // (a ring, a crescent); a site's icon too, from OWF 0.13 (§7.4): before, always on a cell
       centre: fl.length ? (() => {
@@ -2829,6 +2831,18 @@ export function mount(element, options = {}) {
     const inset = TRAVEL && p && !p.hidden && !matchMedia("(max-width: 900px)").matches ? Math.min(r.width * 0.7, p.offsetWidth + 20) : 0;
     return { left: r.left, top: r.top, width: r.width - inset, height: r.height, full: r.width, inset };
   }
+  // a step of a zoom or a pan: the names that would overlap are sorted out when the steps pause, since
+  // measuring them (a layout of the whole plan) at each step costs more than the step itself
+  let LIVE = false, liveTimer = null;
+  CLEANUP.push(() => clearTimeout(liveTimer));
+  function fitLive() {
+    LIVE = true;
+    try { fitScene(); } finally { LIVE = false; }
+  }
+  function declutterSoon() {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(declutter, 90);
+  }
   function fitScene(from, glide, through) {
     // a move under way to this place goes on to where the view now is (the panel beside it may have
     // changed its size); anything else stops it
@@ -2857,6 +2871,7 @@ export function mount(element, options = {}) {
     const viewOf = (el) => (x, y, k) => {
       const w = R.width / k, h = R.height / k;
       el.setAttribute("viewBox", `${x - w / 2} ${y - h / 2} ${w} ${h}`);
+      VIEWS.set(el, { x: x - w / 2, y: y - h / 2, k });
       el.style.setProperty("--px", `${1 / k}`); // one screen pixel, in plan units
     };
     const look = viewOf(svg);
@@ -2947,7 +2962,7 @@ export function mount(element, options = {}) {
     }
     if (through) through.svg.remove?.();
     if (rd?.globe) drawAround(rd, rd.centre);
-    if (from !== undefined) turnView(svg, view, from, { angle: SCENE.angle, pan: SCENE.pan, scale }); else { applyAngle(svg, SCENE.angle); placeMarks(); declutter(); }
+    if (from !== undefined) turnView(svg, view, from, { angle: SCENE.angle, pan: SCENE.pan, scale }); else { applyAngle(svg, SCENE.angle); placeMarks(); if (LIVE) declutterSoon(); else declutter(); }
   }
 
   // zoom in (f > 1) or out (f < 1); about the pointer when given, else about the middle of the view
@@ -2967,7 +2982,7 @@ export function mount(element, options = {}) {
     // zooming out of a map brings all of it into view
     if (SCENE.fill && f < 1 && !SCENE.round) SCENE.pan = clampPan(SCENE.pan, r, base * z);
     SCENE.zoom = z;
-    fitScene();
+    fitLive();
   }
   function recentre() { SCENE.home = true; SCENE.zoom = SCENE.zoom0 ?? 1; fitScene(); }
 
@@ -2988,7 +3003,7 @@ export function mount(element, options = {}) {
         if (!SCENE.box) return;
         SCENE.pan = [SCENE.pan[0] - dx / SCENE.scale, SCENE.pan[1] - dy / SCENE.scale];
         SCENE.home = false;
-        fitScene();
+        fitLive();
       },
       zoom: (f, at) => zoomBy(f, at),
       wheel: () => !!SCENE.box,
@@ -2996,16 +3011,27 @@ export function mount(element, options = {}) {
     CLEANUP.push(() => G.destroy());
   }
 
+  // where each svg's view is, as fitScene set it: { x, y, k } the top left in plan units and screen pixels to a unit
+  const VIEWS = new WeakMap();
+  // plan units to pixels from the top left of the plan, worked out from the view and the turn: asking the
+  // browser (getScreenCTM) makes it restyle and lay out the whole plan, at every step of a zoom or a pan
+  function planMatrix(g) {
+    const view = VIEWS.get(g.ownerSVGElement);
+    if (!view) return null;
+    const turn = /rotate\(\s*([^\s,)]+)[\s,]+([^\s,)]+)[\s,]+([^\s,)]+)/.exec(g.getAttribute("transform") || "");
+    const m = new DOMMatrix().scaleSelf(view.k).translateSelf(-view.x, -view.y);
+    return turn ? m.translateSelf(Number(turn[2]), Number(turn[3])).rotateSelf(Number(turn[1])).translateSelf(-Number(turn[2]), -Number(turn[3])) : m;
+  }
   function placeMarks() {
     const g = ROOT.querySelector("#plan [data-spin]");
     const layer = ROOT.querySelector("#plan .marks");
     if (!g || !layer) return;
-    const m = g.getScreenCTM();
-    const base = layer.getBoundingClientRect();
+    const m = planMatrix(g);
+    if (!m) return;
     layer.querySelectorAll("[data-ax]").forEach((el) => {
       const pt = new DOMPoint(Number(el.dataset.ax), Number(el.dataset.ay)).matrixTransform(m);
-      el.style.left = `${pt.x - base.left}px`;
-      el.style.top = `${pt.y - base.top}px`;
+      el.style.left = `${pt.x}px`;
+      el.style.top = `${pt.y}px`;
       // several things in one cell: side by side across the cell, each smaller so that all fit in it
       const n = Number(el.dataset.n || 1);
       if (n > 1) {
