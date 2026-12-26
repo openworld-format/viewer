@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.23.1)
+
+- **Large maps are fast**: the cells of one kind of ground on a plan (the floor, forest, hills, roads…) are one path each, not one per hex (a hex map of 3,400 cells had 10,500 paths); the lines between cells keep their look. The floor's line is a fixed half pixel (`vector-effect`) instead of one that depends on `--px`, so a zoom no longer restyles every cell, and the markers are placed from the view's own numbers instead of asking the browser for the plan's layout. Names that would overlap are sorted out when a zoom or a pan pauses, not at each step. Cells' edges may differ from before by a faint anti-aliasing of the seams between cells.
+
 ## 0.23.0 — 2026-12-25
 
 Needs openworld-core 0.15 (PLAY 0.3.0).
