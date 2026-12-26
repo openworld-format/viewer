@@ -2278,7 +2278,8 @@ export function mount(element, options = {}) {
     const { base } = sceneScales(r);
     const [, , w, h] = fitBox(SCENE.box, SCENE.angle), share = SCENE.fill ? 0.94 : 0.86;
     const kept = keptScale(before, SCENE.loc), fits = kept <= (r.width * share) / w && kept <= (r.height * share) / h;
-    return (fits ? kept : Math.min(kept, base)) / base;
+    SCENE.low = (fits ? kept : Math.min(kept, base)) / base; // the farthest zoom of this place goes down to it
+    return SCENE.low;
   }
   // the zoom a place opens at when it is not the same place: that of the siblings' rule, else the same
   // zoom as before when the place fits at it, and is not lost in the middle of the screen, on the same grid
@@ -2313,6 +2314,7 @@ export function mount(element, options = {}) {
     Object.assign(SCENE, { level: null, maxPx: Infinity, fill: false, focus: null, round: null, drawn: null }, s);
     if (!same) {
       SCENE.zoom = 1;
+      SCENE.low = undefined;
       SCENE.home = true;
       const r = byId("plan").getBoundingClientRect();
       if (r.width && r.height) SCENE.zoom = openingZoom(before, r);
@@ -2671,7 +2673,7 @@ export function mount(element, options = {}) {
     const [, , fw, fh] = fitBox(SCENE.full || SCENE.box, SCENE.angle);
     const all = Math.max(once, Math.min((r.width * 0.94) / fw, (r.height * 0.94) / fh));
     const max = SCENE.kind === "graph" ? 1 : Math.max(1, ZOOM_CELL_PX / SCENE_C / base);
-    return { base, min: Math.min(1, all / base), max };
+    return { base, min: Math.min(1, all / base, SCENE.low ?? 1), max };
   }
   // the pixels of the screen a cylinder goes round in: its width, or its height when the plan is turned
   const across = (r) => (Math.round(SCENE.angle / 90) % 2 ? r.height : r.width);
