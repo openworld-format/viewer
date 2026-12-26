@@ -327,6 +327,10 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   play         the play file to show (PLAY.md §3): an object, or its JSON text. It must be for `world`
  *   party        the id of the party the view follows (default: the first)
  *   worldSha256  the SHA-256 (64 hex digits) of the bytes of the world's .owf file, or `worldBytes` (those bytes): the play's hash is checked against it
+ *   pins         [{ location, label, title, marker? }]: places the page marks (the party…). With `marker: true` a pin is a plain icon
+ *                (the label) centred on the place, not interactive; its title is read aloud, not shown
+ *   onSelect     ({ id, type }) => {}: the DM clicked an object on a card or its marker on the plan (the world's own id and OWF type; every
+ *                type that has a card item or a marker). Not with `player: true`. The click does what it did; the page is only told
  *   onAction     (action, play) => {}: called after every action the DM's changes made, with the action and the whole updated play file to keep.
  *                With `action` null: the viewer made or converted the play (no `play` was given) and the host should keep it. When given
  *                (or `onChange`), the host keeps the play and the viewer stores nothing
@@ -2524,7 +2528,13 @@ export function mount(element, options = {}) {
   const allPins = () => OPT.pins || [];
   const flag = (id) => (PLAYER && id === PARTY ? "⚑ " : ""); // the party's place is marked in its name
   const pinsIn = (r, exact) => allPins().filter((p) => p && p.location && get(p.location) && (exact ? p.location === r.id : isWithin(p.location, r.id)));
-  const pinMarks = (r, [x, y], exact) => pinsIn(r, exact).map((p) => `<button class="pin" data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`)}">${icon("pin")}${p.label ? `<span>${esc(p.label)}</span>` : ""}</button>`).join("");
+  // a pin with `marker: true` is a plain icon, centred on the place (`mid`, or the pin's point): no button, no tooltip (a title would
+  // need the pointer), no click and no focus; its words are its aria-label. A click goes through to what is under it
+  const pinMarks = (r, [x, y], exact, mid = [x, y]) => pinsIn(r, exact).map((p) => {
+    const text = p.title || `${p.label ? `${p.label}: ` : ""}${nameOf(get(p.location))}`;
+    if (p.marker === true) return `<span class="pin marker" role="img" data-ax="${mid[0]}" data-ay="${mid[1]}" aria-label="${esc(text)}">${p.label ? esc(p.label) : icon("pin")}</span>`;
+    return `<button class="pin" data-ax="${x}" data-ay="${y}" data-go="${esc(p.location)}" title="${esc(text)}">${icon("pin")}${p.label ? `<span>${esc(p.label)}</span>` : ""}</button>`;
+  }).join("");
 
   // what a marker is, in a few words, for the box shown on hover
   const ATTITUDE = { friendly: "friendly", neutral: "neutral", hostile: "hostile" };
@@ -3142,6 +3152,12 @@ export function mount(element, options = {}) {
     if (flash) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
     return el;
   }
+  // onSelect({ id, type }): the DM clicked an object on a card or its marker on the plan (never in a player's view, whose ids are opaque)
+  function tellSelected(key) {
+    if (PLAYER || !OPT.onSelect || !key.startsWith("obj:")) return;
+    const o = get(key.slice(4));
+    if (o) try { OPT.onSelect({ id: o.id, type: o.type }); } catch (err) { console.error(err); }
+  }
   // hovering a marker lights its item (or its closed group) and the other way round; nothing opens
   let HL = null;
   function highlight(key, fromPlan) {
@@ -3706,7 +3722,7 @@ export function mount(element, options = {}) {
       focusAt: focus && pos.has(focus) ? at(focus) : [(x0 + x1) / 2, (y0 + y1) / 2],
       angle: -90 * viewQ(level.id),
       body: `${lines.join("")}${stubs.join("")}${nodes.join("")}`,
-      pins: graph.nodes.map((n) => { const [x, y] = at(n.id); return pinMarks(n, [x, y - NH / 2], n.id === level.id); }).join(""),
+      pins: graph.nodes.map((n) => { const [x, y] = at(n.id); return pinMarks(n, [x, y - NH / 2], n.id === level.id, [x, y]); }).join(""),
     };
   }
 
@@ -4038,9 +4054,10 @@ export function mount(element, options = {}) {
       return SHARING ? quiet(() => (at ? view(at) : route())) : route();
     }
     const mk = ev.target.closest(".mk[data-mark]");
+    if (mk) tellSelected(mk.dataset.mark);
     if (mk) return openItem(mk.dataset.mark, true);
     const it = ev.target.closest(".item-toggle");
-    if (it) { const el = it.closest(".item"); return setItem(el, !el.classList.contains("open")); }
+    if (it) { const el = it.closest(".item"); tellSelected(el.dataset.item); return setItem(el, !el.classList.contains("open")); }
     const tb = ev.target.closest("[data-turn]");
     if (tb) return turn(Number(tb.dataset.turn));
     const gt = ev.target.closest("[data-go]");
@@ -4207,7 +4224,7 @@ export function mount(element, options = {}) {
     },
     /** shows (or hides) the boxes "Players see this"; turning them on turns game mode on and takes the view to the party (only without a party does the place shown become the party's) */
     setSharing(on) { setSharing(on); },
-    /** replaces the pins: [{ location, label, title }] */
+    /** replaces the pins: [{ location, label, title, marker? }] */
     setPins(pins) {
       OPT.pins = Array.isArray(pins) ? pins : [];
       redrawPlans();
