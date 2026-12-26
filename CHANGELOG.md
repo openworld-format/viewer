@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (0.24.0)
+
+- **Moving between neighbours keeps the zoom**: going to another place under the same parent (two rooms of a dungeon level, two areas of a map) keeps the view's scale, in metres to a pixel from each place's cell size (the same pixels to a cell when a place has none), by hand or fitted; a place that does not fit at that scale is fitted as before, and the zoom is never raised. A glide between them ends on that scale. Going to a parent or a child, opening the first place and any other move are as before (a place opens fitted, at most 40 px a cell, 80 for the places inside a place). In the player's view too.
+
 ## 0.23.1 — 2026-12-26
 
 - **Large maps are fast**: the cells of one kind of ground on a plan (the floor, forest, hills, roads…) are one path each, not one per hex (a hex map of 3,400 cells had 10,500 paths); the lines between cells are drawn over the ground, so they are a little crisper over water and hatching than before (each cell used to draw its own lines, and the next cell's ground covered half of them). The floor's line is a fixed half pixel (`vector-effect`) instead of one that depends on `--px`, so a zoom no longer restyles every cell, and the markers are placed from the view's own numbers instead of asking the browser for the plan's layout. Names that would overlap are sorted out when a zoom or a pan pauses, not at each step.
