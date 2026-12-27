@@ -1,7 +1,10 @@
 // The pure part of the viewer's play layer. Run with `npm test` (openworld-core with `./play`, 0.13, must be installed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { startGame, stateOf, flagActions, traitsOf, rollsFor, rollsOf, clockOf, freshId, minutesUntil, atLargeOf, apply } from "../src/play-bridge.js";
+import { readFileSync } from "node:fs";
+import { readWorld } from "openworld-core";
+import { lightHalf } from "../src/light.js";
+import { startGame, stateOf, flagActions, hostTraits, hostInputs, viewOf, rollsFor, rollsOf, clockOf, freshId, minutesUntil, atLargeOf, apply } from "../src/play-bridge.js";
 
 const world = {
   format: "openworld", version: "0.17", world: { title: "Test hall" },
@@ -74,16 +77,85 @@ test("boxes are actions", () => {
   assert.equal(stateOf(r.game, r.game.parties[0]).flags["rat:done"], true);
 });
 
-test("a party travels at its slowest character's pace and sees by its best darkvision", () => {
-  const chars = [
-    { id: "a", name: "A", characteristics: { pace: { size: 24, unit: "mi" }, darkvision: { size: 60, unit: "ft" } } },
-    { id: "b", name: "B", characteristics: { pace: { size: 30, unit: "km" }, darkvision: { size: 30, unit: "m" } } },
-    { id: "c", name: "C" },
-  ];
-  const t = traitsOf({ characters: ["a", "b", "c"] }, chars);
-  assert.deepEqual(t.pace, { size: 30, unit: "km" }); // 24 mi is 38.6 km: B is the slower
-  assert.deepEqual(t.darkvision, { size: 30, unit: "m" }); // 60 ft is 18.3 m: B sees further
-  assert.deepEqual(traitsOf({ characters: ["c"] }, chars), { pace: undefined, darkvision: undefined });
+test("sight and light come only from the host, never from the characters' characteristics", () => {
+  const g = startGame(world, { sha256: SHA }).game;
+  g.characters = [{ id: "a", name: "A", characteristics: { pace: { size: 24, unit: "mi" }, darkvision: { size: 60, unit: "ft" } } }];
+  g.parties[0].characters = ["a"];
+  const p = g.parties[0];
+  assert.deepEqual(hostTraits({}, p, g.characters), {});
+  const bare = hostInputs(g, {});
+  assert.equal(bare.darkvision(p), false); // darkvision on a character is never read
+  assert.deepEqual(bare.carried(p), []);
+  assert.equal(bare.canSee, undefined);
+  const opts = { partyTraits: (party, chars) => ({ darkvision: { size: 30, unit: "m" }, pace: { size: 20, unit: "km" }, seen: [party.id, chars.length] }), carried: () => [{ source: "torch" }], canSee: (party, place) => place === "cell" };
+  assert.deepEqual(hostTraits(opts, p, g.characters).pace, { size: 20, unit: "km" });
+  const given = hostInputs(g, opts);
+  assert.equal(given.darkvision(p), true);
+  assert.deepEqual(given.carried(p), [{ source: "torch" }]);
+  assert.equal(given.canSee(p, "cell"), true);
+  assert.equal(given.canSee(p, "hall"), false);
+  // what the page knows of the party followed is used when the host says nothing
+  const page = hostInputs(g, {}, { party: p.id, carried: () => [{ bright: 20, dim: 40, unit: "ft" }], darkvision: () => true });
+  assert.equal(page.darkvision(p), true);
+  assert.deepEqual(page.carried(p), [{ bright: 20, dim: 40, unit: "ft" }]);
+  assert.equal(page.darkvision({ id: "other" }), false);
+});
+
+test("a throwing host function is logged and counts as nothing", () => {
+  const g = startGame(world, { sha256: SHA }).game, p = g.parties[0], log = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(hostTraits({ partyTraits: () => { throw new Error("x"); } }, p, g.characters), {});
+    assert.deepEqual(hostInputs(g, { carried: () => { throw new Error("x"); } }).carried(p), []);
+  } finally { console.error = log; }
+});
+
+test("the viewer's sources never read characteristics", () => {
+  for (const f of ["viewer.js", "play-bridge.js", "light.js", "index.js"]) {
+    const src = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src.replace(/\/\/.*$/gm, ""), /characteristics/, f);
+  }
+});
+
+test("the light of a place is the half of the party's time of day", () => {
+  assert.equal(lightHalf("dim", true), "dim");
+  assert.equal(lightHalf("daylight", false), "daylight");
+  assert.equal(lightHalf({ day: "bright", night: "dark" }, true), "bright");
+  assert.equal(lightHalf({ day: "bright", night: "dark" }, false), "dark");
+  assert.equal(lightHalf({ day: "bright" }, false), null);
+  assert.equal(lightHalf(null, true), null);
+  const w = readWorld({ format: "openworld", version: "0.19", world: { title: "T" }, objects: [
+    { id: "r", type: "location", name: "R" },
+    { id: "yard", type: "location", name: "Yard", parent: "r", light: { day: "bright", night: "dark" } },
+    { id: "hut", type: "location", name: "Hut", parent: "yard", light: { night: "dim" } },
+  ] });
+  assert.deepEqual(w.lightHalves("hut"), { day: "bright", night: "dim" }); // each half inherited on its own
+  assert.equal(lightHalf(w.lightOf("yard"), false), "dark");
+});
+
+test("the players' view resolves the variants and shows no loot that is gone", () => {
+  const w2 = { ...world, version: "0.19", objects: [
+    ...world.objects.filter((o) => o.id !== "gem"),
+    { id: "gem", type: "loot", name: "Gem", parent: "cell", items: [{ name: "Gem" }] },
+    { id: "ring", type: "loot", name: "Ring", parent: "cell", items: [{ name: "Ring" }] },
+  ] };
+  w2.objects.find((o) => o.id === "cell").description = "Plain.";
+  w2.objects.find((o) => o.id === "cell").variants = [{ if: { first_visit: "cell" }, text: "Your first time." }, { if: { night: true }, append: true, text: "It is night." }];
+  const g = startGame(w2, { sha256: SHA }).game;
+  const pid = g.parties[0].id;
+  const go = apply(g, { do: "go", party: pid, to: "cell" });
+  assert.ok(!go.error, go.error?.reason);
+  let game = go.game;
+  const before = viewOf(game, pid, hostInputs(game, {}));
+  assert.equal(before.world.objects.find((o) => o.id === "cell").description, "Your first time.");
+  assert.ok(before.world.objects.some((o) => o.id === "gem"));
+  assert.ok(!JSON.stringify(before).includes("variants"));
+  const rm = apply(game, { do: "remove", party: pid, object: "gem" });
+  assert.ok(!rm.error, rm.error?.reason);
+  game = rm.game;
+  const after = viewOf(game, pid, hostInputs(game, {}));
+  assert.ok(!after.world.objects.some((o) => o.id === "gem"));
+  assert.ok(after.world.objects.some((o) => o.id === "ring"));
 });
 
 test("the dice of a journey", () => {

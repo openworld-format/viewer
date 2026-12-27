@@ -358,6 +358,9 @@
 
   /* Lists and notes */
   .item-note { font-size: 12px; color: var(--quiet); }
+  .host-card { margin-top: 6px; font-size: 13px; }
+  .host-card summary { cursor: pointer; color: var(--quiet); }
+  .host-card ul { margin: 2px 0 4px; padding-left: 18px; }
   ol.seq { margin: 4px 0; padding-left: 24px; }
   ol.seq li { margin: 2px 0; }
   ol.seq li .flag { margin-right: 2px; }
