@@ -68,7 +68,7 @@ test("boxes are actions", () => {
   assert.deepEqual(flagActions("rat:done", true, g).actions, [{ do: "kill", target: "rat" }]);
   assert.deepEqual(flagActions("rat:done", false, g).actions, [{ do: "revive", target: "rat" }]);
   assert.deepEqual(flagActions("gem:done", true, g).actions, [{ do: "take", loot: "gem" }]);
-  assert.deepEqual(flagActions("gem:done", false, g).actions, [{ do: "place", party: "party", object: "gem", parent: "cell" }]);
+  assert.deepEqual(flagActions("gem:done", false, g).actions, [{ do: "place", object: "gem", parent: "cell" }]);
   assert.deepEqual(flagActions("pit:armed", false, g).actions, [{ do: "disarm", trap: "pit" }]);
   assert.deepEqual(flagActions("note:done", true, g).actions, [{ do: "see", target: "note" }]);
   assert.ok(flagActions("note:done", false, g).error);
