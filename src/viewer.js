@@ -1031,7 +1031,7 @@ export function mount(element, options = {}) {
   // the variants of a place or of a side: each text, with when it applies
   function variantsList(o) {
     const vs = (Array.isArray(o?.variants) ? o.variants : []).filter((v) => v && typeof v.text === "string");
-    return vs.length ? `<div class="kv">${t("text by state")}${t(":")}</div><ul>${vs.map((v) => `<li>${condChip(v.if)}${v.append ? `<span class="kv">${t("adds")}</span> ` : ""}${inline(short(v.text.replace(/^(?:>\s*(?:\[!\w+\])?\s*)+/gm, "").replace(/\s+/g, " ").trim(), 140))}</li>`).join("")}</ul>` : "";
+    return vs.length ? `<div class="kv">${t("text by state")}${t(":")}</div><ul>${vs.map((v) => `<li>${condChip(v.if)}${v.append ? `<span class="kv">${t("adds")}</span> ` : ""}${inline(short(v.text.replace(/^(?:>[ \t]*(?:\[!\w+\][ \t]*)?)+/gm, "").replace(/\s+/g, " ").trim(), 140))}</li>`).join("")}</ul>` : "";
   }
   const namedList = (label, list) => (Array.isArray(list) && list.length
     ? `<div class="kv">${t(label)}${t(":")}</div><ul>${list.filter((a) => a && typeof a.name === "string").map((a) => `<li><b>${esc(a.name)}</b>${a.about ? ` <span class="kv">${inline(short(String(a.about).replace(/\s+/g, " ").trim(), 120))}</span>` : ""}${a.if ? ` ${condChip(a.if)}` : ""}</li>`).join("")}</ul>` : "");

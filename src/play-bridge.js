@@ -175,15 +175,14 @@ export function hostTraits(options, party, characters) {
  */
 export function hostInputs(game, options, extra = {}) {
   const mine = (p) => !!extra.party && p?.id === extra.party;
+  // asked once for each party for as long as these inputs live (one `view`, one render): a variant's condition asks for them again and again
+  const once = (fn) => { const seen = new Map(); return (p) => { const k = p?.id; if (!seen.has(k)) seen.set(k, fn(p)); return seen.get(k); }; };
   const out = {
-    darkvision: (p) => {
-      const d = hostTraits(options, p, game?.characters).darkvision;
-      return isDistance(d) || (mine(p) && !!extra.darkvision?.());
-    },
-    carried: (p) => {
+    darkvision: once((p) => isDistance(hostTraits(options, p, game?.characters).darkvision) || (mine(p) && !!extra.darkvision?.())),
+    carried: once((p) => {
       if (typeof options?.carried === "function") { const r = callHost(options.carried, p); if (Array.isArray(r)) return r; }
       return mine(p) && extra.carried ? extra.carried() : [];
-    },
+    }),
   };
   if (typeof options?.canSee === "function") out.canSee = (p, place) => !!callHost(options.canSee, p, place);
   return out;
