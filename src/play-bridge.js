@@ -280,20 +280,25 @@ export function conditionWords(c, name, t, depth = 0) {
   if (!isObj(c) || depth > 6) return "";
   const list = (x) => (Array.isArray(x) ? x : [x]).join("/");
   const again = (x) => conditionWords(x, name, t, depth + 1);
+  const KEYS = ["all", "any", "not", "has", "known", "first_visit", "at", "light", "can_see", "night"];
+  const words = ([k, v]) => {
+    if (k === "all" || k === "any") return Array.isArray(v) ? v.map(again).filter(Boolean).join(t(k === "all" ? " and " : " or ")) : "";
+    if (k === "not") { const w = again(v); return w ? `${t("not")} ${w}` : ""; }
+    if (k === "has") return t("holds {0}", name(v));
+    if (k === "known") return t("knows {0}", name(v));
+    if (k === "first_visit") return t("first visit to {0}", name(v));
+    if (k === "at") return t("in {0}", name(v));
+    if (k === "light") return `${t("light")} ${list(v)}`;
+    if (k === "can_see") return v === false ? t("cannot see") : t("can see");
+    if (k === "night") return v === false ? t("day") : t("night");
+    return "";
+  };
+  // a condition has one key, but a program may read several: all of them must hold
+  const out = [];
   if ("object" in c) {
-    const { object, ...attrs } = c;
-    const said = Object.entries(attrs).map(([a, x]) => `${a} ${list(x)}`).join(", ");
-    return said ? `${name(object)}: ${said}` : "";
+    const said = Object.entries(c).filter(([k]) => k !== "object" && !KEYS.includes(k)).map(([a, x]) => `${a} ${list(x)}`).join(", ");
+    if (said) out.push(`${name(c.object)}: ${said}`);
   }
-  const [k, v] = Object.entries(c)[0] ?? [];
-  if (k === "all" || k === "any") return Array.isArray(v) ? v.map(again).filter(Boolean).join(t(k === "all" ? " and " : " or ")) : "";
-  if (k === "not") { const w = again(v); return w ? `${t("not")} ${w}` : ""; }
-  if (k === "has") return t("holds {0}", name(v));
-  if (k === "known") return t("knows {0}", name(v));
-  if (k === "first_visit") return t("first visit to {0}", name(v));
-  if (k === "at") return t("in {0}", name(v));
-  if (k === "light") return `${t("light")} ${list(v)}`;
-  if (k === "can_see") return v === false ? t("cannot see") : t("can see");
-  if (k === "night") return v === false ? t("day") : t("night");
-  return "";
+  for (const e of Object.entries(c)) if (KEYS.includes(e[0])) out.push(words(e));
+  return out.filter(Boolean).join(t(" and "));
 }

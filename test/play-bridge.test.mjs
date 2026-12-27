@@ -237,5 +237,7 @@ test("a condition in words", () => {
   assert.equal(conditionWords({ not: { night: true } }, name, t), "not night");
   assert.equal(conditionWords({ not: { nonsense: 1 } }, name, t), ""); // no dangling "not"
   assert.equal(conditionWords({ all: [{ night: true }, { can_see: false }] }, name, t), "night and cannot see");
+  assert.equal(conditionWords({ night: true, has: "key" }, name, t), "night and holds key"); // every key of one condition must hold
+  assert.equal(conditionWords({ object: "ogre", alive: false, night: true }, name, t), "The ogre: alive false and night");
   assert.equal(conditionWords(null, name, t), "");
 });
