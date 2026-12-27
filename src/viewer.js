@@ -159,6 +159,8 @@ function template(opts) {
   const home = opts.home && opts.home.href
     ? `<a class="home-link" href="${esc(opts.home.href)}" title="${esc(opts.home.title || "")}">${esc(opts.home.label || t("Home"))}</a>` : "";
   const actions = (opts.actions || []).map((a, i) => `<button class="btn" data-action="${i}">${esc(a.label)}</button>`).join("");
+  const resetBtn = opts.player || opts.reset === false ? "" : `<button class="btn" data-reset="all">${t("Reset the whole game")}</button>`;
+  const menuItems = resetBtn && actions ? `${resetBtn}\n        <hr>${actions}` : resetBtn || actions;
   return `<header class="topbar">
     <h1>${home}<span id="world-title">OpenWorld Viewer</span></h1>
     ${opts.browse === false ? "" : `<input id="jump" list="jump-list" placeholder="${t("Go to a place…")}" autocomplete="off">
@@ -173,13 +175,12 @@ function template(opts) {
     </details>`}
     ${opts.player ? "" : `<button class="btn undo-btn" type="button" data-undo hidden></button>`}
     ${opts.player ? "" : `<button class="btn party-open" type="button" data-party-open title="${t("Characters, parties, the clock, and who is where")}">${t("Party")}<span class="party-count" hidden></span></button>`}
-    ${opts.player && !actions ? "" : `<details class="menu">
+    ${menuItems ? `<details class="menu">
       <summary class="btn">${t("Menu")}</summary>
       <div class="menu-list">
-        ${opts.player ? actions : `<button class="btn" data-reset="all">${t("Reset the whole game")}</button>
-        ${actions ? `<hr>${actions}` : ""}`}
+        ${menuItems}
       </div>
-    </details>`}
+    </details>` : ""}
   </header>
 
   <div id="play-msg" class="play-msg" role="alert" hidden><span></span><button type="button" class="travel-x" data-msg-close aria-label="${t("Close")}">×</button></div>
@@ -345,6 +346,7 @@ const MOUNTED = new WeakMap(); // element -> the viewer in it
  *   start        the location to open when the address has no place in it
  *   home         { href, label, title }: a link before the world's title, back to the host's page
  *   actions      [{ label, onSelect }]: more entries at the end of the Menu
+ *   reset        false: no "Reset the whole game" in the Menu (the host offers its own); default true. Not used with player: true
  *   onOpenFile   (file) => {}: shows an "Open a file" button and accepts dropped files
  *   player       true: a player's screen (see the README)
  *   browse       false (only with player: true): the players' view stays on `here`; they look around it but cannot go to another place

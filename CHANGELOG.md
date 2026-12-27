@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0 — 2026-12-27
+
+- **Mount option `reset`** (default `true`): `reset: false` leaves "Reset the whole game" out of the DM's Menu, for a host that offers the reset itself behind its own confirmation. The separator goes with it, and without `actions` the Menu is not drawn at all. Without the option nothing changes.
+
 ## 0.26.0 — 2026-12-27
 
 Needs openworld-core 0.16 (OWF 0.19, PLAY 0.4.0).
