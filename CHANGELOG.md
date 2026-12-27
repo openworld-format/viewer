@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.1 — unreleased
+
+- **Pins draw above a place's site icon**: a pin, and above all a `marker: true` pin centred on a place that holds a site, was hidden under the round site icon (z-index 3 against 6). Pins are now drawn at 8, above the site icons and still under the panels, cards and tooltips. A marker pin still lets the pointer through, so the site icon stays clickable.
+
 ## 0.25.0 — 2026-12-26
 
 Two new mount options, both optional; nothing changes when they are left out.
