@@ -1,7 +1,7 @@
 // The viewer's side of play (PLAY.md 0.1.0, openworld-core 0.13 `openworld-core/play`): starting a game from what the host gives, the old
 // play state (SPEC Appendix A) as a view of a game, the action a box on a card stands for, and the small computations a viewer adds to
-// what core gives (a party's pace and darkvision from its characters, the dice of a journey). No DOM here.
-import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, defeated, view as coreView, PLAY_VERSION } from "openworld-core/play";
+// what core gives (the host's inputs for sight and light, the dice of a journey). No DOM here.
+import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, defeated, canSee as coreCanSee, view as coreView, PLAY_VERSION } from "openworld-core/play";
 
 export { replay, apply, atLarge, isNight, defeated };
 
@@ -156,24 +156,46 @@ export function flagActions(key, checked, game) {
   }
 }
 
-// ---------- the characteristics of a party ----------
-const METRES = { ft: 0.3048, m: 1, km: 1000, mi: 1609.344 };
-const isDistance = (d) => isObj(d) && Number.isFinite(d.size) && d.size > 0 && typeof d.unit === "string" && d.unit in METRES;
-const metres = (d) => d.size * METRES[d.unit];
+// ---------- what the host gives: traits, lights, sight ----------
+// The format keeps no darkvision, pace or lights (OWF 0.19): `characteristics` on a character is kept but never read, here or in core.
+// All of it comes from the host's mount options, and without them there is nothing.
+const callHost = (fn, ...args) => { try { return fn(...JSON.parse(JSON.stringify(args))); } catch (err) { console.error(err); return undefined; } };
+
+/** what a party travels and sees with, as the host says (`partyTraits(party, characters)`): `{ pace?, darkvision? }`, each a distance `{ size, unit }`; `{}` without it */
+export function hostTraits(options, party, characters) {
+  if (!party || typeof options?.partyTraits !== "function") return {};
+  const r = callHost(options.partyTraits, party, characters ?? []);
+  return isObj(r) ? r : {};
+}
 
 /**
- * What a party travels and sees with, from its characters, as the host would work it out unless it says otherwise: the pace of its slowest
- * character, the darkvision of its best. `{ pace?, darkvision? }`, each a distance `{ size, unit }` or absent when no character has one.
+ * The host inputs of core's `view` and `holds` (PLAY §8.4, §9) from the mount options: `darkvision` (true for a party whose `partyTraits` gives
+ * a darkvision), `carried(party)` (the host's `carried`), `canSee(party, place)` (the host's `canSee`; left out without one, so core's fallback
+ * counts). `extra` is what the page itself knows of the party it follows, `{ party, carried, darkvision }`, used when the host says nothing.
  */
-export function traitsOf(party, characters) {
-  const mine = (party?.characters ?? []).map((id) => characters.find((c) => c.id === id)).filter(Boolean);
-  const pick = (key, better) => {
-    let best = null;
-    for (const c of mine) { const d = c.characteristics?.[key]; if (isDistance(d) && (!best || better(metres(d), metres(best)))) best = d; }
-    return best ? { size: best.size, unit: best.unit } : undefined;
+export function hostInputs(game, options, extra = {}) {
+  const mine = (p) => !!extra.party && p?.id === extra.party;
+  // asked once for each party for as long as these inputs live (one `view`, one render): a variant's condition asks for them again and again
+  const once = (fn) => { const seen = new Map(); return (p) => { const k = p?.id; if (!seen.has(k)) seen.set(k, fn(p)); return seen.get(k); }; };
+  const out = {
+    darkvision: once((p) => isDistance(hostTraits(options, p, game?.characters).darkvision) || (mine(p) && !!extra.darkvision?.())),
+    carried: once((p) => {
+      if (typeof options?.carried === "function") { const r = callHost(options.carried, p); if (Array.isArray(r)) return r; }
+      return mine(p) && extra.carried ? extra.carried() : [];
+    }),
   };
-  return { pace: pick("pace", (a, b) => a < b), darkvision: pick("darkvision", (a, b) => a > b) };
+  // a host that throws has no word: core's own rule (darkvision, then the light and the lights carried) decides, never "cannot see"
+  if (typeof options?.canSee === "function") {
+    out.canSee = (p, place) => {
+      try { return !!options.canSee(...JSON.parse(JSON.stringify([p, place]))); } catch (err) { console.error(err); }
+      return out.darkvision(p) || coreCanSee(game, p, { carried: out.carried });
+    };
+  }
+  return out;
 }
+
+const METRES = { ft: 0.3048, m: 1, km: 1000, mi: 1609.344 };
+const isDistance = (d) => isObj(d) && Number.isFinite(d.size) && d.size > 0 && typeof d.unit === "string" && d.unit in METRES;
 
 // ---------- dice ----------
 const die = (random, sides) => 1 + Math.min(sides - 1, Math.floor(random() * sides));
@@ -213,7 +235,8 @@ export function minutesUntil(game, party, hhmm) {
 }
 
 /** the mobs and npcs at large in a game's copy: [{ id, name, type }] */
-export const atLargeOf = (game) => atLarge(game.world).map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
+/** what has no `parent` in a game's copy and is listed for the GM (SPEC §5.3): mobs and npcs whose whereabouts are unknown, and loot that is gone */
+export const atLargeOf = (game) => [...atLarge(game.world), ...game.world.objects.filter((o) => o.type === "loot" && !o.parent && !o.template)].map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
 
 /** core's error codes (PLAY.md §3) as short sentences, keyed by the English text, so that a locale can translate them */
 const CODE_TEXT = {
@@ -247,4 +270,35 @@ export function describeAction(a, name = (id) => id) {
   const target = a.passage ?? a.trap ?? a.loot ?? a.target ?? a.source ?? a.event ?? a.document ?? a.object ?? a.group ?? a.to ?? a.table ?? a.character ?? a.party;
   const id = typeof target === "string" ? name(target) : "";
   return `${a.do}${id ? ` ${id}` : ""}${a.do === "wait" ? ` ${a.minutes} min` : ""}`;
+}
+
+/**
+ * A condition (SPEC §10.12) in a few words, for a person; "" when it says nothing that can be shown. `name(id)` gives what to call an id,
+ * `t` translates. Nothing is run here.
+ */
+export function conditionWords(c, name, t, depth = 0) {
+  if (!isObj(c) || depth > 6) return "";
+  const list = (x) => (Array.isArray(x) ? x : [x]).join("/");
+  const again = (x) => conditionWords(x, name, t, depth + 1);
+  const KEYS = ["all", "any", "not", "has", "known", "first_visit", "at", "light", "can_see", "night"];
+  const words = ([k, v]) => {
+    if (k === "all" || k === "any") return Array.isArray(v) ? v.map(again).filter(Boolean).join(t(k === "all" ? " and " : " or ")) : "";
+    if (k === "not") { const w = again(v); return w ? `${t("not")} ${w}` : ""; }
+    if (k === "has") return t("holds {0}", name(v));
+    if (k === "known") return t("knows {0}", name(v));
+    if (k === "first_visit") return t("first visit to {0}", name(v));
+    if (k === "at") return t("in {0}", name(v));
+    if (k === "light") return `${t("light")} ${list(v)}`;
+    if (k === "can_see") return v === false ? t("cannot see") : t("can see");
+    if (k === "night") return v === false ? t("day") : t("night");
+    return "";
+  };
+  // a condition has one key, but a program may read several: all of them must hold
+  const out = [];
+  if ("object" in c) {
+    const said = Object.entries(c).filter(([k]) => k !== "object" && !KEYS.includes(k)).map(([a, x]) => `${a} ${list(x)}`).join(", ");
+    if (said) out.push(`${name(c.object)}: ${said}`);
+  }
+  for (const e of Object.entries(c)) if (KEYS.includes(e[0])) out.push(words(e));
+  return out.filter(Boolean).join(t(" and "));
 }

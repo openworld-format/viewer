@@ -17,9 +17,9 @@ import { project, middle, rolled, between, slack } from "./round.js";
 import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSlow, lengthText, noRouteText, placesPassed, flatLine, pointsOf, lineSvg, uniqueLabels, HOURS_A_DAY,
   MAX_ROLLS, canRoll, cryptoRandom, cleanLeftover, clip, previewText, summaryText, travelWords, timeText, rollJourney, stopPlace, spotsAlong, shareOfStep, marksSvg } from "./travel.js";
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
-import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightWords, carriedLight, veilSvg } from "./light.js";
+import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightHalf, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { reasonText, startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, traitsOf, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { reasonText, startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, conditionWords, hostTraits, hostInputs, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -476,7 +476,8 @@ export function mount(element, options = {}) {
     return { info, version: String(world.version || "0.1"), byId, children, passages, clueTargets, keys, root, inherit: inheritFrom };
   }
 
-  const get = (id) => W.byId.get(id);
+  // a loot with no parent is gone (sold, lost, used up: SPEC §5.3, only in a game's copy): drawn and listed nowhere
+  const get = (id) => { const o = W.byId.get(id); return o?.type === "loot" && !o.parent && !o.template ? undefined : o; };
   // a place the party does not know is a stand-in with no name (`unknown: true`): never listed, searched or walked into
   const isUnknown = (id) => !!PLAYER && get(id)?.unknown === true;
   const kids = PLAYER ? (id) => (W.children.get(id) || []).filter((c) => c.unknown !== true) : (id) => W.children.get(id) || [];
@@ -671,12 +672,10 @@ export function mount(element, options = {}) {
   const hostKeeps = () => !!(OPT.onChange || OPT.onAction);
   const storageKey = () => (PLAYER || hostKeeps() || OPT.storageKey === false ? null : OPT.storageKey || `openworld-viewer:play:${W.info.title || "world"}`);
   const party = (id = PID) => (GAME ? GAME.parties.find((p) => p.id === id) ?? null : null);
-  const traits = () => {
-    const p = party();
-    if (!p) return {};
-    if (typeof OPT.partyTraits === "function") { try { const r = OPT.partyTraits(JSON.parse(JSON.stringify(p)), JSON.parse(JSON.stringify(GAME.characters))); if (r && typeof r === "object") return r; } catch (err) { console.error(err); } }
-    return traitsOf(p, GAME.characters);
-  };
+  // what the host says the party travels and sees with (`partyTraits`); nothing is read from the characters
+  const traits = () => hostTraits(OPT, party(), GAME?.characters);
+  // the host's inputs for core's `view` (darkvision, lights carried, canSee): the host's own, then what the Light panel says for the party followed
+  const hostFor = (game) => hostInputs(game, OPT, { party: PID, carried: carriedList, darkvision: () => !!visionNow() });
   // the game as the viewer reads it: the world index, then the old keys for the party followed
   function readGame() {
     const s = stateOf(GAME, party());
@@ -743,7 +742,7 @@ export function mount(element, options = {}) {
     if (text && !stay) SAY_TIMER = setTimeout(() => { box.hidden = true; }, 9000);
   }
   CLEANUP.push(() => clearTimeout(SAY_TIMER));
-  const NO_PARTY_ACTIONS = new Set(["add-character", "set-characteristics", "remove-character"]);
+  const NO_PARTY_ACTIONS = new Set(["add-character", "remove-character"]);
   // One action, for the party followed unless it names one: applied by core, kept in the log, reported to the host. Where it does not apply
   // nothing changes and the DM is told why. `draw: false` leaves the page as it is (a move that is part of drawing it). Gives core's result, or null.
   function act(action, { draw = true } = {}) {
@@ -795,7 +794,7 @@ export function mount(element, options = {}) {
   // { things, blocked }: the ids the players of the party followed see now
   const seeNow = () => {
     let ids = [];
-    try { const v = GAME && PID ? viewOf(GAME, PID) : null; if (v) ids = v.world.objects.map((o) => o.id); } catch (err) { console.error(err); }
+    try { const v = GAME && PID ? viewOf(GAME, PID, hostFor(GAME)) : null; if (v) ids = v.world.objects.map((o) => o.id); } catch (err) { console.error(err); }
     return { things: new Set(ids), blocked: new Set() };
   };
   const playersSee = (id) => (SEE ??= seeNow()).things.has(id);
@@ -1010,6 +1009,37 @@ export function mount(element, options = {}) {
     setTimeout(() => { if (TURN === T) { TURN = null; frame(1); } }, 500);
   }
 
+  // ---------- what a host can act on (SPEC §10.12 to §10.19), read-only ----------
+  // A condition in a few words, for the DM; nothing is run here, that is the host's (PLAY.md §6.6)
+  // (a gone loot is not in `get`, so the name comes from the index itself; an id that is not there is shown as it is)
+  const condWords = (c) => conditionWords(c, (id) => W.byId.get(id)?.name || id, t);
+  const condChip = (c) => { const w = condWords(c); return w ? `<span class="chip cond">${esc(short(w, 80))}</span> ` : ""; };
+  // the variants of a place or of a side: each text, with when it applies
+  function variantsList(o) {
+    const vs = (Array.isArray(o?.variants) ? o.variants : []).filter((v) => v && typeof v.text === "string");
+    return vs.length ? `<div class="kv">${t("text by state")}${t(":")}</div><ul>${vs.map((v) => `<li>${condChip(v.if)}${v.append ? `<span class="kv">${t("adds")}</span> ` : ""}${inline(short(v.text.replace(/^(?:>[ \t]*(?:\[!\w+\][ \t]*)?)+/gm, "").replace(/\s+/g, " ").trim(), 140))}</li>`).join("")}</ul>` : "";
+  }
+  const namedList = (label, list) => (Array.isArray(list) && list.length
+    ? `<div class="kv">${t(label)}${t(":")}</div><ul>${list.filter((a) => a && typeof a.name === "string").map((a) => `<li><b>${esc(a.name)}</b>${a.about ? ` <span class="kv">${inline(short(String(a.about).replace(/\s+/g, " ").trim(), 120))}</span>` : ""}${a.if ? ` ${condChip(a.if)}` : ""}</li>`).join("")}</ul>` : "");
+  // a fixture's actions, a place's `on`, an npc's knows and may, the variants: all the DM's eyes need, no buttons
+  function hostCard(o, own = o) {
+    if (PLAYER || !o) return "";
+    const parts = [];
+    if (o.type === "fixture") parts.push(namedList("actions", o.actions));
+    if (o.type === "location" && o.on && typeof o.on === "object") {
+      const keys = ["search", "listen", "rest", "look"].filter((k) => Array.isArray(o.on[k]) && o.on[k].length);
+      if (keys.length) parts.push(`<div class="kv">${t("answers")}${t(":")} <b>${keys.map((k) => esc(t(k))).join(", ")}</b></div>`);
+    }
+    if (o.type === "npc") {
+      const knows = (Array.isArray(o.knows) ? o.knows : []).filter((e) => e && (typeof e.fact === "string" || typeof e.clue === "string"));
+      if (knows.length) parts.push(`<div class="kv">${t("knows")}${t(":")}</div><ul>${knows.map((e) => `<li>${condChip(e.if)}${e.clue ? goTarget(e.clue) : inline(short(e.fact.replace(/\s+/g, " ").trim(), 120))}</li>`).join("")}</ul>`);
+      parts.push(namedList("may", o.may));
+    }
+    parts.push(variantsList(own));
+    const body = parts.filter(Boolean).join("");
+    return body ? `<details class="host-card"><summary>${t("What the host can act on")}</summary>${body}</details>` : "";
+  }
+
   // ---------- objects ----------
 
   function renderObject(o) {
@@ -1086,6 +1116,7 @@ export function mount(element, options = {}) {
     const opens = W.keys.get(o.id);
     if (opens) parts.push(`<div class="kv">${t("opens:")} ${opens.map((p) => goTarget(p.id)).join(", ")}</div>`);
     if (o.notes && !PLAYER) parts.push(`<div class="notes">${md(o.notes)}</div>`);
+    parts.push(hostCard(o));
 
     const nested = kids(o.id).filter((c) => c.type !== "location" && c.type !== "passage");
     if (nested.length) parts.push(`<div class="nested${o.type === "event" ? " summoned" : ""}">${sortObjects(nested).map(renderObject).join("")}</div>`);
@@ -1230,6 +1261,7 @@ export function mount(element, options = {}) {
       ${hidden || side.revealed_by ? `<div class="chips">${hidden ? visibilityChips({}, side) : ""}${revealChips(side)}${hidden ? flagBoxes([{ key: sideKey(p, x.here), label: t("found") }, ...forgetFlags(p.id, x.here)]) : ""}</div>` : ""}
       ${side.description ? `<div class="side-desc">${md(side.description)}</div>` : ""}
       ${p.description ? `<div class="meta">${md(p.description)}</div>` : ""}
+      ${hostCard({ type: "side" }, side)}
       ${contents.length ? `<details class="sub"><summary>${esc(sortObjects(contents).map((c) => `${TYPE_LABELS[c.type]}${c.visibility === "hidden" ? t(" (hidden)") : ""}`).join(", "))}</summary>
         ${sortObjects(contents).map(renderObject).join("")}</details>` : ""}
     </div>`;
@@ -1488,17 +1520,19 @@ export function mount(element, options = {}) {
     for (const c of res.cells) if (c.light === "dim" || c.light === "dark") at.set(`${c.x},${c.y}`, c.light);
     return { at: (x, y) => at.get(`${x},${y}`), truncated: !!res.truncated };
   }
+  // the light a place says for the party's time: `{ day, night }` (SPEC §7.8) is the half of the time of day, each half inherited on its own
+  const ownLight = (id, day) => lightHalf(CORE.lightOf(id), day);
   function veilOf(L, r, g) {
     if (!L) return "";
     if (!L.round) return veilSvg(g.lightCells, L.at);
-    const own = CORE.lightOf(r.id), lv = own === "daylight" ? (L.day ? "bright" : "dark") : own;
+    const own = ownLight(r.id, L.day), lv = own === "daylight" ? (L.day ? "bright" : "dark") : own;
     return (lv === "dim" || lv === "dark") && g.lightD ? `<g class="light-veil" aria-hidden="true"><path class="veil-${lv}" d="${g.lightD}"/></g>` : "";
   }
   // how lit the place where the party is, in words: its own light, what lights it, and what the party sees by
   function placeLight() {
     const loc = HERE && get(HERE);
     if (!loc || !worldHasLight()) return "";
-    const day = PLAY.night !== true, own = CORE.lightOf(HERE), RANKS = { dark: 0, dim: 1, bright: 2 };
+    const day = PLAY.night !== true, own = ownLight(HERE, day), RANKS = { dark: 0, dim: 1, bright: 2 };
     let level = null;
     const by = [];
     const map = loc.shape || loc.origin ? drawnOn(loc) : null;
@@ -1575,6 +1609,7 @@ export function mount(element, options = {}) {
     const num = (id, d) => { const v = Number(byId(id).value); return byId(id).value !== "" && Number.isFinite(v) && v >= 0 ? v : d; };
     if (field === "light-vunit") VUNIT = byId("light-vunit").value;
     const size = num("light-vision", 0);
+    SEE = null; // what the players see depends on what the party carries
     LITE = cleanLight({ shade: byId("light-shade").checked, carry: { kind: byId("light-carry").value, bright: num("light-bright", 20), dim: num("light-dim", 40), unit: byId("light-unit").value },
       vision: size > 0 ? { size, unit: byId("light-vunit").value } : null });
     keepLight();
@@ -3233,7 +3268,8 @@ export function mount(element, options = {}) {
       ${G?.notes && !PLAYER ? `<div class="notes">${md(G.notes)}</div>` : ""}
       ${kind?.description ? `<div class="kind-text">${md(kind.description)}</div>` : ""}
       ${loc.notes && !PLAYER ? `<div class="notes">${md(loc.notes)}</div>` : ""}
-      ${kind?.notes && !PLAYER ? `<div class="notes kind-notes">${md(kind.notes)}</div>` : ""}`;
+      ${kind?.notes && !PLAYER ? `<div class="notes kind-notes">${md(kind.notes)}</div>` : ""}
+      ${hostCard(loc)}`;
     const backlinks = clueIn.length ? `<h3>${t("Clues pointing here")}</h3><ul class="backlinks">${clueIn.map(({ c, t }) =>
       `<li>${goTarget(c.id)} <span class="kv">(${esc(nameOf(get(c.parent)))})</span>${t !== locId ? ` → ${esc(nameOf(get(t)))}` : ""}</li>`).join("")}</ul>` : "";
 
@@ -3804,7 +3840,7 @@ export function mount(element, options = {}) {
       if (!pid) return { world: { format: "openworld", version: given.version, world: { title: given.world?.title || "" }, objects: [{ id: "ended", type: "location", name: t("This party has ended"), description: t("This party has ended") }] }, state: { visited: [], flags: {} }, here: "ended" };
       if (g.error) say(g.error.index === null || g.error.index === undefined ? t("This play is not for this world: {0}", why(g.error)) : t("The play stops at action {0}: {1}", g.error.index + 1, why(g.error)), true);
       if (pid) {
-        const v = viewOf(g.game, pid);
+        const v = viewOf(g.game, pid, hostInputs(g.game, o));
         if (v) return { world: v.world, state: { visited: v.visited, night: v.night, flags: stateOf({ world: v.world }, null).flags }, here: v.here };
       }
     }
@@ -3889,12 +3925,7 @@ export function mount(element, options = {}) {
   }
 
   // ---------- the Party window: characters, parties, the clock, who is where ----------
-  const dist = (d) => (d ? `${d.size} ${d.unit}` : "–");
   const placeName = (id) => nameOf(get(id));
-  function distanceField(name, d, units) {
-    return `<input type="number" min="0" step="any" name="${name}" value="${d ? esc(d.size) : ""}" aria-label="${esc(name)}"><select name="${name}-unit">${units.map((u) => `<option${d?.unit === u ? " selected" : ""}>${u}</option>`).join("")}</select>`;
-  }
-  const distanceOf = (form, name) => { const v = Number(form.elements[name].value); return form.elements[name].value !== "" && v > 0 ? { size: v, unit: form.elements[`${name}-unit`].value } : null; };
   function partyHtml() {
     if (!GAME) return "";
     const cur = party(), chars = GAME.characters, inParty = new Set(GAME.parties.flatMap((p) => p.characters)), free = chars.filter((c) => !inParty.has(c.id));
@@ -3913,13 +3944,10 @@ export function mount(element, options = {}) {
     }).join("") || `<li>${esc(t("No party yet."))}</li>`}</ul>`);
     if (free.length) parts.push(`<form class="party-row" data-party-form="form"><b>${esc(t("Form a party"))}</b> ${free.map((c) => `<label><input type="checkbox" name="c" value="${esc(c.id)}"> ${esc(c.name)}</label>`).join(" ")}
       <input name="name" placeholder="${esc(t("Name of the party"))}" required> <button class="btn" type="submit">${esc(t("Form"))}</button></form>`);
-    parts.push(`<h3>${esc(t("Characters"))}</h3><ul class="party-list">${chars.map((c) => `<li><form class="party-row" data-party-form="traits" data-character="${esc(c.id)}"><b>${esc(c.name)}</b>
-      <label>${esc(t("pace per day"))} ${distanceField("pace", c.characteristics?.pace, ["mi", "km"])}</label>
-      <label>${esc(t("darkvision"))} ${distanceField("darkvision", c.characteristics?.darkvision, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Save"))}</button>
-      <button class="btn" type="button" data-leave="${esc(c.id)}" title="${esc(t("The character leaves the game"))}">${esc(t("Leaves the game"))}</button></form></li>`).join("")}</ul>
+    parts.push(`<h3>${esc(t("Characters"))}</h3><ul class="party-list">${chars.map((c) => `<li><div class="party-row"><b>${esc(c.name)}</b>
+      <button class="btn" type="button" data-leave="${esc(c.id)}" title="${esc(t("The character leaves the game"))}">${esc(t("Leaves the game"))}</button></div></li>`).join("")}</ul>
       <form class="party-row" data-party-form="character"><b>${esc(t("Add a character"))}</b> <input name="name" placeholder="${esc(t("Name"))}" required>
-      <label>${esc(t("Joins"))} <select name="party"><option value="">${esc(t("no party"))}</option>${GAME.parties.map((p) => `<option value="${esc(p.id)}"${p.id === PID ? " selected" : ""}>${esc(p.id)}</option>`).join("")}</select></label>
-      <label>${esc(t("pace per day"))} ${distanceField("pace", null, ["mi", "km"])}</label> <label>${esc(t("darkvision"))} ${distanceField("darkvision", null, ["ft", "m"])}</label> <button class="btn" type="submit">${esc(t("Add"))}</button></form>`);
+      <label>${esc(t("Joins"))} <select name="party"><option value="">${esc(t("no party"))}</option>${GAME.parties.map((p) => `<option value="${esc(p.id)}"${p.id === PID ? " selected" : ""}>${esc(p.id)}</option>`).join("")}</select></label> <button class="btn" type="submit">${esc(t("Add"))}</button></form>`);
     const far = atLargeOf(GAME);
     parts.push(`<h3>${esc(t("Whereabouts unknown"))}</h3>${far.length ? `<ul class="party-list">${far.map((o) => `<li>${esc(o.name)} <button class="btn" type="button" data-act="place" data-id="${esc(o.id)}">${esc(t("Place in {0}", placeName(partyId() ?? HERE)))}</button></li>`).join("")}</ul>` : `<p class="travel-note">${esc(t("Nobody is missing."))}</p>`}`);
     return parts.join("");
@@ -3943,13 +3971,11 @@ export function mount(element, options = {}) {
     if (!f) return;
     ev.preventDefault();
     const kind = f.dataset.partyForm, picked = [...f.querySelectorAll("input[name=c]:checked")].map((i) => i.value), name = f.elements.name?.value.trim();
-    const traitsSet = (form) => { const set = {}, unset = []; for (const k of ["pace", "darkvision"]) { const d = distanceOf(form, k); if (d) set[k] = d; else unset.push(k); } return { set, unset }; };
     if (kind === "wait") act({ do: "wait", minutes: Number(f.elements.minutes.value) });
     else if (kind === "split") { if (picked.length) act({ do: "split", party: f.dataset.party, new: freshId(GAME, name), characters: picked }); }
     else if (kind === "join") act({ do: "join", party: f.dataset.party, with: f.elements.with.value });
     else if (kind === "form") { const at = partyId() ?? HERE; if (picked.length) act({ do: "form", party: freshId(GAME, name), characters: picked, place: at }); }
-    else if (kind === "traits") { const { set, unset } = traitsSet(f); act({ do: "set-characteristics", character: f.dataset.character, ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) }); }
-    else if (kind === "character") { const { set } = traitsSet(f); act({ do: "add-character", character: freshId(GAME, name), name, ...(f.elements.party.value ? { party: f.elements.party.value } : {}), ...(Object.keys(set).length ? { characteristics: set } : {}) }); }
+    else if (kind === "character") act({ do: "add-character", character: freshId(GAME, name), name, ...(f.elements.party.value ? { party: f.elements.party.value } : {}) });
     refreshParty();
   });
 
@@ -3960,7 +3986,7 @@ export function mount(element, options = {}) {
     if (what === "unlock") return act({ do: "unlock", passage: id });
     if (what === "trigger") return act({ do: "trigger", trap: id });
     if (what === "remove") return act({ do: "remove", object: id });
-    if (what === "place") { const at = partyId() ?? HERE; return at && o ? act({ do: "place", object: id, parent: at }) : null; }
+    if (what === "place") { const at = partyId() ?? HERE; return at && W.byId.has(id) ? act({ do: "place", object: id, parent: at }) : null; }
   }
   // some of a group part ways: a new object (PLAY.md §6.4), gone or in the same place
   function splitGroup(id, box) {

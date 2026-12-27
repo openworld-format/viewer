@@ -10,6 +10,9 @@ export const DEFAULT_LIGHT = Object.freeze({ shade: true, carry: Object.freeze({
 /** whether the core that is installed knows light (openworld-core 0.10) */
 export const canLight = (core) => ["lightOf", "lightSource", "lightOnMap"].every((f) => typeof core?.[f] === "function");
 
+/** what a place's light is for the party's time: a plain value (`bright`, `dim`, `dark`, `daylight`) is the same all day, `{ day, night }` (SPEC §7.8) gives its half */
+export const lightHalf = (own, day) => (own && typeof own === "object" ? (day ? own.day : own.night) ?? null : own ?? null);
+
 const reach = (v, d) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
 
 /** what was kept, field by field: a field that is not right is the default */

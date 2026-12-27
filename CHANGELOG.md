@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0 — 2026-12-27
+
+Needs openworld-core 0.16 (OWF 0.19, PLAY 0.4.0).
+
+- **Light by day and by night** (SPEC §7.8): a place's `light: { day, night }` shades the plan, and shows in the place's light words, by the half of the party's time of day; each half is inherited on its own. Worlds with a plain `light` or `daylight` look as before.
+- **Breaking for hosts: the viewer no longer reads `characteristics`.** Darkvision and the pace no longer come from the party's characters (the format keeps them but nothing reads them). They come only from the host: `partyTraits(party, characters)` gives `{ pace?, darkvision? }`; without it the pace is what the DM types in the Travel panel (kept in this browser) and there is no darkvision beyond the Light panel's. The Party window no longer has "pace per day" and "darkvision" fields, for a character or for "Add a character", and the viewer no longer writes `set-characteristics`. Characters `{ id, name, ext? }` display as before.
+- **Mount options** (all optional, all about what the host decides): `partyTraits(party, characters)` (changed, see above), `carried(party)` (changed: it is now also given to core's `view`, with the darkvision of `partyTraits` and the Light panel, so a variant or a condition on `light` or `can_see` counts it), and the new `canSee(party, place)`, the host's word on sight; without it core falls back on the light (PLAY §8.4). The `view` the viewer exports takes the same inputs (`darkvision`, `carried`, `canSee`, `night`) as core's.
+- **Player view**: the text of a place and of a side of a passage is the one its `variants` give for the party (core's `view`); a loot that is gone (no `parent`) is shown nowhere on a plan or a card; the DM finds it in "Whereabouts unknown" with the mobs and npcs that have no `parent` (SPEC §5.3), and can place it back there.
+- **DM view, read-only**: a place, a passage side, a fixture and an npc have a small "What the host can act on" fold: a fixture's `actions` (name and `about`), a place's `on` keys (search, listen, rest, look), an npc's `knows` and `may`, and the variant texts with a short note of their condition. No buttons and no reaction is run: that is the host's. French translations are included.
+
 ## 0.25.1 — 2026-12-27
 
 - **Pins draw above a place's site icon**: a pin, and above all a `marker: true` pin centred on a place that holds a site, was hidden under the round site icon (z-index 3 against 6). Pins are now drawn at 8, above the site icons and still under the panels and tooltips. A marker pin still lets the pointer through, so the site icon stays clickable.
