@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readWorld } from "openworld-core";
 import { lightHalf } from "../src/light.js";
-import { startGame, stateOf, flagActions, hostTraits, hostInputs, viewOf, rollsFor, rollsOf, clockOf, freshId, minutesUntil, atLargeOf, apply } from "../src/play-bridge.js";
+import { startGame, stateOf, flagActions, hostTraits, hostInputs, conditionWords, viewOf, rollsFor, rollsOf, clockOf, freshId, minutesUntil, atLargeOf, apply } from "../src/play-bridge.js";
 
 const world = {
   format: "openworld", version: "0.17", world: { title: "Test hall" },
@@ -216,4 +216,26 @@ test("knocked out, defeated, and a party that ended", async () => {
   g = apply(g, { do: "remove-character", character: "the-party" }).game;
   assert.equal(g.parties.length, 0);
   assert.equal(viewOf(g, "party"), null);
+});
+
+test("a throwing canSee falls back on core's rule, not on 'cannot see'", () => {
+  const g = startGame(world, { sha256: SHA }).game, p = g.parties[0], log = console.error;
+  console.error = () => {};
+  try {
+    const dark = hostInputs(g, { canSee: () => { throw new Error("x"); } });
+    assert.equal(dark.canSee(p, "hall"), false); // the world says nothing of light: core's rule says no
+    assert.equal(hostInputs(g, { canSee: () => { throw new Error("x"); }, partyTraits: () => ({ darkvision: { size: 60, unit: "ft" } }) }).canSee(p, "hall"), true);
+    assert.equal(hostInputs(g, { canSee: () => { throw new Error("x"); }, carried: () => [{ bright: 20, dim: 40, unit: "ft" }] }).canSee(p, "hall"), true);
+  } finally { console.error = log; }
+});
+
+test("a condition in words", () => {
+  const name = (id) => ({ ogre: "The ogre" })[id] || id, t = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]);
+  assert.equal(conditionWords({ object: "ogre", alive: false }, name, t), "The ogre: alive false");
+  assert.equal(conditionWords({ attitude: "wary", object: "ogre" }, name, t), "The ogre: attitude wary"); // `object` need not come first
+  assert.equal(conditionWords({ has: "gone-key" }, name, t), "holds gone-key"); // an id with no name is shown as it is
+  assert.equal(conditionWords({ not: { night: true } }, name, t), "not night");
+  assert.equal(conditionWords({ not: { nonsense: 1 } }, name, t), ""); // no dangling "not"
+  assert.equal(conditionWords({ all: [{ night: true }, { can_see: false }] }, name, t), "night and cannot see");
+  assert.equal(conditionWords(null, name, t), "");
 });

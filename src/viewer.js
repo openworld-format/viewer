@@ -19,7 +19,7 @@ import { STORAGE_KEY, PACE_UNITS, canMeasure, cleanTraveller, validPace, validSl
 import { fogImage, cloudTile, CLOUD_CELLS, rgbOf, keyOf } from "./fog.js";
 import { LIGHT_STORAGE_KEY, LIGHT_UNITS, CARRIED, DEFAULT_LIGHT, canLight, cleanLight, lightHalf, lightWords, carriedLight, veilSvg } from "./light.js";
 import * as PL from "openworld-core/play";
-import { reasonText, startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, hostTraits, hostInputs, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
+import { reasonText, startGame, stateOf, flagActions, encounterAction, describeAction, viewOf, defeated, conditionWords, hostTraits, hostInputs, rollsFor, rollsOf, clockOf, minutesUntil, atLargeOf, freshId, parsePlay } from "./play-bridge.js";
 
 const DMShape = globalThis.DMShape;
 const SHAREABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
@@ -1011,22 +1011,8 @@ export function mount(element, options = {}) {
 
   // ---------- what a host can act on (SPEC §10.12 to §10.19), read-only ----------
   // A condition in a few words, for the DM; nothing is run here, that is the host's (PLAY.md §6.6)
-  function condWords(c, depth = 0) {
-    if (!c || typeof c !== "object" || Array.isArray(c) || depth > 6) return "";
-    const [k, v] = Object.entries(c)[0] ?? [];
-    const nm = (id) => nameOf(get(id)) || id, list = (x) => (Array.isArray(x) ? x : [x]).join("/");
-    if (k === "all" || k === "any") return Array.isArray(v) ? v.map((x) => condWords(x, depth + 1)).filter(Boolean).join(t(k === "all" ? " and " : " or ")) : "";
-    if (k === "not") return `${t("not")} ${condWords(v, depth + 1)}`;
-    if (k === "has") return t("holds {0}", nm(v));
-    if (k === "known") return t("knows {0}", nm(v));
-    if (k === "first_visit") return t("first visit to {0}", nm(v));
-    if (k === "at") return t("in {0}", nm(v));
-    if (k === "light") return `${t("light")} ${list(v)}`;
-    if (k === "can_see") return v === false ? t("cannot see") : t("can see");
-    if (k === "night") return v === false ? t("day") : t("night");
-    if (k === "object") { const { object, ...attrs } = c; return `${nm(object)}: ${Object.entries(attrs).map(([a, x]) => `${a} ${list(x)}`).join(", ")}`; }
-    return "";
-  }
+  // (a gone loot is not in `get`, so the name comes from the index itself; an id that is not there is shown as it is)
+  const condWords = (c) => conditionWords(c, (id) => W.byId.get(id)?.name || id, t);
   const condChip = (c) => { const w = condWords(c); return w ? `<span class="chip cond">${esc(short(w, 80))}</span> ` : ""; };
   // the variants of a place or of a side: each text, with when it applies
   function variantsList(o) {

@@ -1,7 +1,7 @@
 // The viewer's side of play (PLAY.md 0.1.0, openworld-core 0.13 `openworld-core/play`): starting a game from what the host gives, the old
 // play state (SPEC Appendix A) as a view of a game, the action a box on a card stands for, and the small computations a viewer adds to
 // what core gives (the host's inputs for sight and light, the dice of a journey). No DOM here.
-import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, defeated, view as coreView, PLAY_VERSION } from "openworld-core/play";
+import { replay, apply, convertOldState, worldHash, dayOf, isNight, timeOfDay, atLarge, defeated, canSee as coreCanSee, view as coreView, PLAY_VERSION } from "openworld-core/play";
 
 export { replay, apply, atLarge, isNight, defeated };
 
@@ -184,7 +184,13 @@ export function hostInputs(game, options, extra = {}) {
       return mine(p) && extra.carried ? extra.carried() : [];
     }),
   };
-  if (typeof options?.canSee === "function") out.canSee = (p, place) => !!callHost(options.canSee, p, place);
+  // a host that throws has no word: core's own rule (darkvision, then the light and the lights carried) decides, never "cannot see"
+  if (typeof options?.canSee === "function") {
+    out.canSee = (p, place) => {
+      try { return !!options.canSee(...JSON.parse(JSON.stringify([p, place]))); } catch (err) { console.error(err); }
+      return out.darkvision(p) || coreCanSee(game, p, { carried: out.carried });
+    };
+  }
   return out;
 }
 
@@ -264,4 +270,30 @@ export function describeAction(a, name = (id) => id) {
   const target = a.passage ?? a.trap ?? a.loot ?? a.target ?? a.source ?? a.event ?? a.document ?? a.object ?? a.group ?? a.to ?? a.table ?? a.character ?? a.party;
   const id = typeof target === "string" ? name(target) : "";
   return `${a.do}${id ? ` ${id}` : ""}${a.do === "wait" ? ` ${a.minutes} min` : ""}`;
+}
+
+/**
+ * A condition (SPEC §10.12) in a few words, for a person; "" when it says nothing that can be shown. `name(id)` gives what to call an id,
+ * `t` translates. Nothing is run here.
+ */
+export function conditionWords(c, name, t, depth = 0) {
+  if (!isObj(c) || depth > 6) return "";
+  const list = (x) => (Array.isArray(x) ? x : [x]).join("/");
+  const again = (x) => conditionWords(x, name, t, depth + 1);
+  if ("object" in c) {
+    const { object, ...attrs } = c;
+    const said = Object.entries(attrs).map(([a, x]) => `${a} ${list(x)}`).join(", ");
+    return said ? `${name(object)}: ${said}` : "";
+  }
+  const [k, v] = Object.entries(c)[0] ?? [];
+  if (k === "all" || k === "any") return Array.isArray(v) ? v.map(again).filter(Boolean).join(t(k === "all" ? " and " : " or ")) : "";
+  if (k === "not") { const w = again(v); return w ? `${t("not")} ${w}` : ""; }
+  if (k === "has") return t("holds {0}", name(v));
+  if (k === "known") return t("knows {0}", name(v));
+  if (k === "first_visit") return t("first visit to {0}", name(v));
+  if (k === "at") return t("in {0}", name(v));
+  if (k === "light") return `${t("light")} ${list(v)}`;
+  if (k === "can_see") return v === false ? t("cannot see") : t("can see");
+  if (k === "night") return v === false ? t("day") : t("night");
+  return "";
 }
