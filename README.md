@@ -59,6 +59,7 @@ The viewer fills the element it is mounted in, so give that element a height. Th
 | `start` | The location to open when the address names none. |
 | `home` | `{ href, label, title }`: a link before the world's title, back to your site. |
 | `actions` | `[{ label, onSelect }]`: more entries at the end of the Menu, such as "Close the world". |
+| `reset` | `false` leaves "Reset the whole game" out of the DM's Menu, for a host that offers the reset itself, behind its own confirmation. Without `actions` there is then no Menu at all. Default `true`. The player's screen never has the reset. |
 | `onOpenFile(file)` | Shows an "Open a file" button and accepts dropped files; your page reads the file and mounts the world. |
 | `setTitle` | `false` leaves `document.title` alone. By default it shows the place on screen. |
 | `locale` | The language of the viewer's own words: `"en"` (default), `"fr"`, or an object `{ "English text": "translation" }`. The world's texts are shown as written. |
