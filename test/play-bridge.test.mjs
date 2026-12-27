@@ -181,6 +181,11 @@ test("the clock, ids, and creatures at large", () => {
   assert.equal(freshId(g, "rat"), "rat-2");
   const gone = apply(g, { do: "remove", party: "party", object: "king" }).game;
   assert.deepEqual(atLargeOf(gone), [{ id: "king", name: "The king", type: "npc" }]);
+  const lost = apply(gone, { do: "remove", party: "party", object: "gem" }).game; // a gone loot is listed for the GM too, and can be placed back
+  assert.deepEqual(atLargeOf(lost).map((o) => o.id), ["king", "gem"]);
+  const back = apply(lost, { do: "place", object: "gem", parent: "cell" });
+  assert.ok(!back.error, back.error?.reason);
+  assert.deepEqual(atLargeOf(back.game).map((o) => o.id), ["king"]);
 });
 
 test("ticking Players see this writes see, give or find", async () => {

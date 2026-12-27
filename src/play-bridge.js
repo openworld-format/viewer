@@ -230,7 +230,8 @@ export function minutesUntil(game, party, hhmm) {
 }
 
 /** the mobs and npcs at large in a game's copy: [{ id, name, type }] */
-export const atLargeOf = (game) => atLarge(game.world).map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
+/** what has no `parent` in a game's copy and is listed for the GM (SPEC §5.3): mobs and npcs whose whereabouts are unknown, and loot that is gone */
+export const atLargeOf = (game) => [...atLarge(game.world), ...game.world.objects.filter((o) => o.type === "loot" && !o.parent && !o.template)].map((o) => ({ id: o.id, name: o.name ?? o.id, type: o.type }));
 
 /** core's error codes (PLAY.md §3) as short sentences, keyed by the English text, so that a locale can translate them */
 const CODE_TEXT = {

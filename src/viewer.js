@@ -4000,7 +4000,7 @@ export function mount(element, options = {}) {
     if (what === "unlock") return act({ do: "unlock", passage: id });
     if (what === "trigger") return act({ do: "trigger", trap: id });
     if (what === "remove") return act({ do: "remove", object: id });
-    if (what === "place") { const at = partyId() ?? HERE; return at && o ? act({ do: "place", object: id, parent: at }) : null; }
+    if (what === "place") { const at = partyId() ?? HERE; return at && W.byId.has(id) ? act({ do: "place", object: id, parent: at }) : null; }
   }
   // some of a group part ways: a new object (PLAY.md §6.4), gone or in the same place
   function splitGroup(id, box) {
