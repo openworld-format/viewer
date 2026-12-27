@@ -68,7 +68,7 @@ test("boxes are actions", () => {
   assert.deepEqual(flagActions("rat:done", true, g).actions, [{ do: "kill", target: "rat" }]);
   assert.deepEqual(flagActions("rat:done", false, g).actions, [{ do: "revive", target: "rat" }]);
   assert.deepEqual(flagActions("gem:done", true, g).actions, [{ do: "take", loot: "gem" }]);
-  assert.deepEqual(flagActions("gem:done", false, g).actions, [{ do: "place", object: "gem", parent: "cell" }]);
+  assert.deepEqual(flagActions("gem:done", false, g).actions, [{ do: "place", party: "party", object: "gem", parent: "cell" }]);
   assert.deepEqual(flagActions("pit:armed", false, g).actions, [{ do: "disarm", trap: "pit" }]);
   assert.deepEqual(flagActions("note:done", true, g).actions, [{ do: "see", target: "note" }]);
   assert.ok(flagActions("note:done", false, g).error);
@@ -183,7 +183,7 @@ test("the clock, ids, and creatures at large", () => {
   assert.deepEqual(atLargeOf(gone), [{ id: "king", name: "The king", type: "npc" }]);
   const lost = apply(gone, { do: "remove", party: "party", object: "gem" }).game; // a gone loot is listed for the GM too, and can be placed back
   assert.deepEqual(atLargeOf(lost).map((o) => o.id), ["king", "gem"]);
-  const back = apply(lost, { do: "place", object: "gem", parent: "cell" });
+  const back = apply(lost, { do: "place", party: "party", object: "gem", parent: "cell" });
   assert.ok(!back.error, back.error?.reason);
   assert.deepEqual(atLargeOf(back.game).map((o) => o.id), ["king"]);
 });
