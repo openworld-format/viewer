@@ -729,8 +729,8 @@
 
   /* Pins: places the host page marks (the party…), drawn over the plans and the graph */
   .marks > .pin {
-    /* above the place's name, which sits on the same point */
-    transform: translate(-50%, calc(-100% - 9px)); display: flex; align-items: center; gap: 3px; z-index: 3;
+    /* above the place's name, which sits on the same point; z-index above a site icon (.site-mk, 6), under the panels */
+    transform: translate(-50%, calc(-100% - 9px)); display: flex; align-items: center; gap: 3px; z-index: 8;
     padding: 2px 7px 2px 3px; border: 2px solid var(--accent); border-radius: 14px 14px 14px 3px;
     background: var(--accent); color: var(--panel); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.2; cursor: pointer;
     box-shadow: 0 2px 6px rgb(0 0 0 / .25); white-space: nowrap;
@@ -739,7 +739,7 @@
   .marks > .pin:hover, .marks > .pin:focus-visible { background: var(--panel); color: var(--accent); }
   /* a marker pin: only an icon, centred on the place; the pointer goes through it */
   .marks > .pin.marker {
-    transform: translate(-50%, -50%); z-index: 3; pointer-events: none; cursor: default; user-select: none; white-space: nowrap;
+    transform: translate(-50%, -50%); z-index: 8; pointer-events: none; cursor: default; user-select: none; white-space: nowrap;
     display: block; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
     font-size: 22px; font-weight: 400; line-height: 1; color: var(--accent);
     /* a pale halo, so the glyph shows on the plan in a light or a dark scheme */
